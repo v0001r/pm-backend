@@ -9,7 +9,8 @@ import { Contact, ContactDocument } from '../src/customers/schemas/contact.schem
 import { Project, ProjectDocument } from '../src/projects/schemas/project.schema';
 import { Ticket, TicketDocument } from '../src/tickets/schemas/ticket.schema';
 import { TicketMessage, TicketMessageDocument } from '../src/tickets/schemas/ticket-message.schema';
-import { AccountStatus, CommentType, InvitationStatus, Priority, ProjectStatus, Role, TicketStatus } from '../src/common/enums';
+import { ProjectMember, ProjectMemberDocument } from '../src/projects/schemas/project-member.schema';
+import { AccountStatus, CommentType, InvitationStatus, Priority, ProjectMemberStatus, ProjectStatus, Role, TicketStatus } from '../src/common/enums';
 import { TICKET_CATEGORY_DEFINITIONS, TICKET_CATEGORY_NAMES } from '../src/common/constants/ticket-categories';
 import { hashPassword } from '../src/common/helpers/password.helper';
 import { SequencesRepository } from '../src/sequences/sequences.repository';
@@ -28,6 +29,7 @@ async function seed() {
   const projectModel = app.get<Model<ProjectDocument>>(getModelToken(Project.name));
   const ticketModel = app.get<Model<TicketDocument>>(getModelToken(Ticket.name));
   const ticketMessageModel = app.get<Model<TicketMessageDocument>>(getModelToken(TicketMessage.name));
+  const projectMemberModel = app.get<Model<ProjectMemberDocument>>(getModelToken(ProjectMember.name));
   const sequencesRepository = app.get(SequencesRepository);
   const orgRepository = app.get(OrgRepository);
   const slaRepository = app.get(SlaRepository);
@@ -304,6 +306,22 @@ async function seed() {
       createdBy: adminUser._id,
       updatedBy: adminUser._id,
     });
+  }
+
+  if (project && staffUser && adminUser) {
+    await projectMemberModel.updateOne(
+      { projectId: project._id, employeeId: staffUser._id },
+      {
+        projectId: project._id,
+        employeeId: staffUser._id,
+        internalHours: 40,
+        externalHours: 0,
+        assignedBy: adminUser._id,
+        assignedDate: new Date(),
+        status: ProjectMemberStatus.ACTIVE,
+      },
+      { upsert: true },
+    );
   }
 
   if (project && clientUser && adminUser && technicalCategory && generalSupportCategory && changeCategory) {

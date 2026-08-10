@@ -8,6 +8,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AuditService } from '../audit/audit.service';
 import { AuthUser } from '../common/interfaces/auth-user.interface';
+import { resolveEntityId } from '../common/helpers/object-id.helper';
 import {
   ApprovalStatus,
   ClosureType,
@@ -461,20 +462,33 @@ export class TicketsService {
     }
   }
 
-  private async assertCanAccessTicket(ticket: Pick<Ticket, 'clientId' | 'projectId' | 'customerId'>, user: AuthUser) {
+  private async assertCanAccessTicket(
+    ticket: Pick<Ticket, 'clientId' | 'projectId' | 'customerId' | 'assignedTo'>,
+    user: AuthUser,
+  ) {
     if (user.role === Role.ADMIN) return;
 
+    const clientId = resolveEntityId(ticket.clientId);
+    const customerId = resolveEntityId(ticket.customerId);
+    const projectId = resolveEntityId(ticket.projectId);
+    const assignedTo = resolveEntityId(ticket.assignedTo);
+
     if (user.role === Role.CLIENT) {
-      if (user.customerId && ticket.customerId?.toString() === user.customerId) return;
-      if (ticket.clientId.toString() !== user.id) {
+      if (user.customerId && customerId === user.customerId) return;
+      if (clientId !== user.id) {
         throw new ForbiddenException('You do not have permission to access this ticket');
       }
       return;
     }
 
-    if (user.role === Role.STAFF && ticket.projectId) {
-      const isMember = await this.membersRepository.isActiveMember(ticket.projectId.toString(), user.id);
-      if (!isMember) throw new ForbiddenException('You do not have access to this ticket');
+    if (user.role === Role.STAFF) {
+      if (assignedTo === user.id) return;
+      if (projectId) {
+        const isMember = await this.membersRepository.isActiveMember(projectId, user.id);
+        if (!isMember) throw new ForbiddenException('You do not have access to this ticket');
+        return;
+      }
+      throw new ForbiddenException('You do not have access to this ticket');
     }
   }
 
@@ -485,7 +499,11 @@ export class TicketsService {
       return { clientId: new Types.ObjectId(user.id) };
     }
     const projectIds = await this.membersRepository.findProjectIdsByEmployee(user.id);
-    return { $or: [{ projectId: { $in: projectIds } }, { projectId: null }] };
+    const orConditions: Record<string, unknown>[] = [{ assignedTo: new Types.ObjectId(user.id) }];
+    if (projectIds.length > 0) {
+      orConditions.push({ projectId: { $in: projectIds } });
+    }
+    return { $or: orConditions };
   }
 
   private async refreshProjectProgress(projectId: string) {

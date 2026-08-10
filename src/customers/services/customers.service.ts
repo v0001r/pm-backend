@@ -26,7 +26,7 @@ import { CustomerActivitiesRepository } from '../repositories/customer-activitie
 import { ContactsRepository } from '../repositories/contacts.repository';
 import { CustomersRepository } from '../repositories/customers.repository';
 import { CustomerInvitationService } from './customer-invitation.service';
-import { assertCustomerAdmin, assertCustomerReader } from '../utils/customer-access.util';
+import { assertCustomerAdmin, assertCustomerReader, assertCustomerWriter } from '../utils/customer-access.util';
 import { serializeCustomer } from '../utils/customer.serializer';
 
 @Injectable()
@@ -42,7 +42,7 @@ export class CustomersService {
   ) {}
 
   async create(dto: CreateCustomerDto, actor: AuthUser) {
-    assertCustomerAdmin(actor);
+    assertCustomerWriter(actor);
     await this.validateCreate(dto);
 
     const humanId = await this.sequencesRepository.getNextCustomerId();
@@ -163,7 +163,7 @@ export class CustomersService {
   }
 
   async update(id: string, dto: UpdateCustomerDto, actor: AuthUser) {
-    assertCustomerAdmin(actor);
+    assertCustomerWriter(actor);
     const existing = await this.customersRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Customer not found');

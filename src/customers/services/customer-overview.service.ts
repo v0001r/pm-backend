@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { Model } from 'mongoose';
+import { Model, Types } from 'mongoose';
 import {
   buildPaginatedResult,
   normalizePagination,
@@ -99,32 +99,11 @@ export class CustomerOverviewService {
   }
 
   async getPortalDashboard(user: AuthUser) {
-    if (!user.customerId) {
-      return {
-        summary: {
-          totalTickets: 0,
-          openTickets: 0,
-          inProgress: 0,
-          resolved: 0,
-          closed: 0,
-        },
-        recentTickets: [],
-        recentActivities: [],
-      };
-    }
-
-    const customerId = user.customerId;
-    const projects = await this.projectModel
-      .find({ customerId, isDeleted: false })
-      .select('_id')
-      .exec();
-    const projectIds = projects.map((p) => p._id);
-
-    let ticketFilter: Record<string, unknown> = { clientId: user.id };
-    if (projectIds.length) {
-      ticketFilter = {
-        $or: [{ clientId: user.id }, { projectId: { $in: projectIds } }],
-      };
+    const ticketFilter: Record<string, unknown> = { isDeleted: false };
+    if (user.customerId) {
+      ticketFilter.customerId = new Types.ObjectId(user.customerId);
+    } else {
+      ticketFilter.clientId = new Types.ObjectId(user.id);
     }
 
     const [totalTickets, openTickets, inProgress, resolved, closed, recentTickets, recentActivities] =
@@ -144,7 +123,9 @@ export class CustomerOverviewService {
           .populate('categoryId', 'name')
           .populate('projectId', 'projectId name')
           .exec(),
-        this.activitiesRepository.findByCustomerId(customerId, 10),
+        user.customerId
+          ? this.activitiesRepository.findByCustomerId(user.customerId, 10)
+          : Promise.resolve([]),
       ]);
 
     return {

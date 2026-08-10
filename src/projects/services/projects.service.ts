@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { AuthUser } from '../../common/interfaces/auth-user.interface';
+import { ProjectMemberStatus, Role } from '../../common/enums';
 import { CustomersService } from '../../customers/services/customers.service';
 import { CreateProjectDto, UpdateProjectDto } from '../dto/project.dto';
 import { QueryProjectActivitiesDto } from '../dto/query-project-activities.dto';
@@ -43,7 +44,7 @@ export class ProjectsService {
   ) {}
 
   async create(dto: CreateProjectDto, user: AuthUser) {
-    this.accessService.assertAdmin(user);
+    this.accessService.assertCanCreate(user);
     await this.validateProjectPayload(dto);
 
     const projectId = await this.sequencesRepository.getNextProjectId();
@@ -61,6 +62,17 @@ export class ProjectsService {
       createdBy: user.id,
       updatedBy: user.id,
     });
+
+    if (user.role === Role.STAFF) {
+      await this.membersRepository.create({
+        projectId: project._id.toString(),
+        employeeId: user.id,
+        internalHours: dto.maxHours,
+        externalHours: 0,
+        assignedBy: user.id,
+        status: ProjectMemberStatus.ACTIVE,
+      });
+    }
 
     await this.activitiesService.logProjectCreated(
       project._id.toString(),

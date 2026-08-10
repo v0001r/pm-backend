@@ -15,6 +15,12 @@ export class ProjectAccessService {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
   ) {}
 
+  assertCanCreate(user: AuthUser) {
+    if (user.role !== Role.ADMIN && user.role !== Role.STAFF) {
+      throw new ForbiddenException('You do not have permission to create projects');
+    }
+  }
+
   assertAdmin(user: AuthUser) {
     if (user.role !== Role.ADMIN) {
       throw new ForbiddenException('Only administrators can perform this action');
