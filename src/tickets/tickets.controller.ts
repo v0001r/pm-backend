@@ -49,6 +49,8 @@ export class TicketsController {
   create(@Body() dto: CreateTicketDto, @CurrentUser() user: AuthUser) {
     if (user.role === Role.CLIENT) {
       dto.clientId = user.id;
+    } else if (!dto.clientId) {
+      dto.clientId = user.id;
     }
     return this.ticketsService.create(dto, user);
   }

@@ -66,7 +66,7 @@ export class TicketsService {
 
   async create(dto: CreateTicketDto, user: AuthUser) {
     const project = await this.validateProjectForTicket(dto.projectId, user);
-    const requesterId = user.role === Role.CLIENT ? user.id : dto.clientId;
+    const requesterId = user.role === Role.CLIENT ? user.id : (dto.clientId ?? user.id);
     if (user.role === Role.CLIENT && dto.clientId !== user.id) {
       throw new ForbiddenException('Clients can only create tickets for themselves');
     }

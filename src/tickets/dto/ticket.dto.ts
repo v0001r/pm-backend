@@ -28,9 +28,10 @@ export class CreateTicketDto {
   @MinLength(1)
   description: string;
 
-  @ApiProperty({ description: 'Requester user ID' })
+  @ApiPropertyOptional({ description: 'Requester user ID (defaults to the signed-in user for staff/admin)' })
+  @IsOptional()
   @IsMongoId()
-  clientId: string;
+  clientId?: string;
 
   @ApiProperty({ description: 'MongoDB project ID (required)' })
   @IsMongoId()
