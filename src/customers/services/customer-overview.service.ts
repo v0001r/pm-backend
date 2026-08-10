@@ -53,7 +53,7 @@ export class CustomerOverviewService {
     await this.ensureCustomer(customerId);
     const { page, limit, skip } = normalizePagination(query);
 
-    const filter = { customerId, isDeleted: false };
+    const filter = { customerId: new Types.ObjectId(customerId), isDeleted: false };
     const [items, total] = await Promise.all([
       this.projectModel.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).exec(),
       this.projectModel.countDocuments(filter),
@@ -67,7 +67,7 @@ export class CustomerOverviewService {
     const { page, limit, skip } = normalizePagination(query);
 
     const projects = await this.projectModel
-      .find({ customerId, isDeleted: false })
+      .find({ customerId: new Types.ObjectId(customerId), isDeleted: false })
       .select('_id')
       .exec();
     const projectIds = projects.map((p) => p._id);
