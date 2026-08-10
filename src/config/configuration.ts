@@ -1,7 +1,17 @@
+function parseCorsOrigins(value?: string) {
+  const origins = (value ?? 'http://localhost:8080')
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  return [...new Set(origins)];
+}
+
 export default () => ({
-  port: parseInt(process.env.PORT ?? '3001', 10),
+  port: Number(process.env.PORT) || 3001,
   mongodbUri: process.env.MONGODB_URI ?? 'mongodb://localhost:27017/mern-pm-tool',
-  corsOrigin: process.env.CORS_ORIGIN ?? 'http://localhost:8080',
+  corsOrigins: parseCorsOrigins(process.env.CORS_ORIGIN),
+  corsOrigin: parseCorsOrigins(process.env.CORS_ORIGIN)[0] ?? 'http://localhost:8080',
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET ?? 'change-me-access-secret',
     refreshSecret: process.env.JWT_REFRESH_SECRET ?? 'change-me-refresh-secret',

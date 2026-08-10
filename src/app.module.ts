@@ -44,6 +44,10 @@ import { DashboardModule } from './dashboard/dashboard.module';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         uri: configService.getOrThrow<string>('mongodbUri'),
+        // Fail fast on Render instead of hanging until the port-scan timeout.
+        serverSelectionTimeoutMS: 10_000,
+        connectTimeoutMS: 10_000,
+        socketTimeoutMS: 45_000,
       }),
     }),
     AuthModule,

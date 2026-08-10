@@ -3,12 +3,11 @@ services:
     name: pm-backend
     runtime: node
     plan: starter
-    buildCommand: npm ci --include=dev && npm run build:render && npm prune --omit=dev
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
     startCommand: npm start
+    healthCheckPath: /api/health
     envVars:
       - key: NODE_VERSION
         value: "20"
       - key: NODE_ENV
         value: production
-      # Set in the Render dashboard (required):
-      # MONGODB_URI, CORS_ORIGIN, FRONTEND_URL, JWT_ACCESS_SECRET, JWT_REFRESH_SECRET

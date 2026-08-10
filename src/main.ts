@@ -6,6 +6,9 @@ import { AppModule } from './app.module';
 import { setupSwagger } from './config/swagger.config';
 
 async function bootstrap() {
+  const port = Number(process.env.PORT) || 3001;
+  console.log(`Bootstrapping API on 0.0.0.0:${port}...`);
+
   const app = await NestFactory.create(AppModule, {
     // Lower memory use on small Render instances.
     logger: process.env.NODE_ENV === 'production' ? ['error', 'warn', 'log'] : undefined,
@@ -18,9 +21,22 @@ async function bootstrap() {
     }),
   );
   app.setGlobalPrefix('api');
+
+  const allowedOrigins = configService.get<string[]>('corsOrigins') ?? ['http://localhost:8080'];
   app.enableCors({
-    origin: configService.get<string>('corsOrigin'),
+    origin: (origin, callback) => {
+      // Allow non-browser clients and same-origin tooling without an Origin header.
+      if (!origin || allowedOrigins.includes(origin)) {
+        callback(null, true);
+        return;
+      }
+
+      console.warn(`Blocked CORS origin: ${origin}. Allowed: ${allowedOrigins.join(', ')}`);
+      callback(null, false);
+    },
     credentials: true,
+    methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'Accept'],
   });
   app.useGlobalPipes(
     new ValidationPipe({
@@ -34,9 +50,8 @@ async function bootstrap() {
     setupSwagger(app);
   }
 
-  const port = configService.get<number>('port') ?? 3001;
   await app.listen(port, '0.0.0.0');
-  console.log(`API running on port ${port} (/api)`);
+  console.log(`API listening on 0.0.0.0:${port} (/api/health)`);
 }
 
 bootstrap().catch((error) => {
