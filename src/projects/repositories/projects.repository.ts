@@ -116,6 +116,59 @@ export class ProjectsRepository {
         },
       },
       { $unwind: { path: '$customer', preserveNullAndEmptyArrays: true } },
+      {
+        $lookup: {
+          from: 'project_members',
+          let: { pid: '$_id' },
+          pipeline: [
+            {
+              $match: {
+                $expr: {
+                  $and: [{ $eq: ['$projectId', '$$pid'] }, { $ne: ['$status', 'Removed'] }],
+                },
+              },
+            },
+            { $sort: { assignedDate: -1 } },
+            {
+              $lookup: {
+                from: 'users',
+                localField: 'employeeId',
+                foreignField: '_id',
+                as: 'employee',
+              },
+            },
+            { $unwind: { path: '$employee', preserveNullAndEmptyArrays: false } },
+            {
+              $group: {
+                _id: null,
+                total: { $sum: 1 },
+                preview: {
+                  $push: {
+                    name: {
+                      $cond: [
+                        { $and: [{ $ne: ['$employee.name', null] }, { $ne: ['$employee.name', ''] }] },
+                        '$employee.name',
+                        {
+                          $trim: {
+                            input: {
+                              $concat: [
+                                { $ifNull: ['$employee.firstName', ''] },
+                                ' ',
+                                { $ifNull: ['$employee.lastName', ''] },
+                              ],
+                            },
+                          },
+                        },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          ],
+          as: 'teamMeta',
+        },
+      },
     ];
 
     if (options.search?.trim()) {
@@ -150,10 +203,15 @@ export class ProjectsRepository {
           progressPercentage: 1,
           status: 1,
           maxHours: 1,
+          memberCount: { $ifNull: [{ $arrayElemAt: ['$teamMeta.total', 0] }, 0] },
+          memberPreview: {
+            $slice: [{ $ifNull: [{ $arrayElemAt: ['$teamMeta.preview', 0] }, []] }, 3],
+          },
           createdAt: 1,
           updatedAt: 1,
         },
       },
+      { $unset: 'teamMeta' },
     ];
 
     const [countResult, items] = await Promise.all([

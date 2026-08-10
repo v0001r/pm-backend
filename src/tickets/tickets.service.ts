@@ -223,6 +223,16 @@ export class TicketsService {
       ...(dto.resolutionSummary !== undefined && { resolutionSummary: dto.resolutionSummary }),
     };
 
+    if (dto.assignedTo !== undefined) {
+      if (dto.assignedTo) {
+        if (existing.status === TicketStatus.NEW) {
+          updateData.status = TicketStatus.ASSIGNED;
+        }
+      } else if (existing.status === TicketStatus.ASSIGNED) {
+        updateData.status = TicketStatus.NEW;
+      }
+    }
+
     const updated = await this.ticketsRepository.updateById(id, updateData);
     return this.findOne(updated!._id.toString(), user);
   }
