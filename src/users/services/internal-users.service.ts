@@ -1,0 +1,395 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Types } from 'mongoose';
+import { AuditService } from '../../audit/audit.service';
+import { AuthUser } from '../../common/interfaces/auth-user.interface';
+import {
+  AccountStatus,
+  InvitationStatus,
+  Role,
+  UserActivityAction,
+} from '../../common/enums';
+import { hashPassword } from '../../common/helpers/password.helper';
+import { SequencesRepository } from '../../sequences/sequences.repository';
+import { OrgRepository } from '../../org/org.repository';
+import { CreateInternalUserDto, UpdateInternalUserDto } from '../dto/internal-user.dto';
+import { UserQueryOptions } from '../interfaces/user-query.interface';
+import { UsersRepository } from '../repositories/users.repository';
+import { UserDocument } from '../schemas/user.schema';
+import { buildFullName, serializeUser } from '../utils/user.serializer';
+import { StaffInvitationService } from './staff-invitation.service';
+
+@Injectable()
+export class InternalUsersService {
+  constructor(
+    private readonly usersRepository: UsersRepository,
+    private readonly orgRepository: OrgRepository,
+    private readonly sequencesRepository: SequencesRepository,
+    private readonly staffInvitationService: StaffInvitationService,
+    private readonly auditService: AuditService,
+    private readonly configService: ConfigService,
+  ) {}
+
+  async findPaginated(options: UserQueryOptions) {
+    const result = await this.usersRepository.findPaginatedInternal(options);
+    const items = await Promise.all(result.items.map((user) => this.enrichUser(user)));
+    return { items, meta: result.meta };
+  }
+
+  findAllLegacy() {
+    return this.usersRepository.findAllInternal().then((users) => users.map(serializeUser));
+  }
+
+  async findOne(id: string) {
+    const user = await this.usersRepository.findInternalById(id);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+    return this.enrichUser(user);
+  }
+
+  async create(dto: CreateInternalUserDto, actor: AuthUser) {
+    this.assertInternalRole(dto.role);
+
+    if (await this.usersRepository.existsByEmail(dto.email)) {
+      throw new ConflictException('A user with this email already exists');
+    }
+
+    const department = await this.orgRepository.findDepartmentById(dto.departmentId);
+    if (!department) {
+      throw new BadRequestException('Department not found');
+    }
+
+    const designation = await this.orgRepository.findDesignationById(dto.designationId);
+    if (!designation) {
+      throw new BadRequestException('Designation not found');
+    }
+
+    const team = await this.orgRepository.findTeamById(dto.teamId);
+    if (!team) {
+      throw new BadRequestException('Team not found');
+    }
+
+    if (dto.reportingManagerId) {
+      await this.validateReportingManager(dto.reportingManagerId);
+    }
+
+    const employeeId = await this.resolveEmployeeId(dto.employeeId);
+    if (await this.usersRepository.existsByEmployeeId(employeeId)) {
+      throw new ConflictException('Employee ID already exists');
+    }
+
+    const roleDefinition = await this.orgRepository.findRoleByCode(dto.role);
+    const fullName = buildFullName(dto.firstName, dto.lastName);
+    const sendInvitation = dto.sendInvitation !== false;
+    const tempPassword = dto.temporaryPassword ?? this.generateTemporaryPassword();
+    const passwordHash = await hashPassword(tempPassword);
+
+    const user = await this.usersRepository.create({
+      employeeId,
+      firstName: dto.firstName.trim(),
+      lastName: dto.lastName.trim(),
+      name: fullName,
+      email: dto.email.toLowerCase().trim(),
+      phone: dto.phone.trim(),
+      address: dto.address?.trim() ?? '',
+      gender: dto.gender,
+      department: department.name,
+      departmentId: department._id,
+      designation: designation.name,
+      designationId: designation._id,
+      teamId: team._id,
+      reportingManagerId: dto.reportingManagerId ? new Types.ObjectId(dto.reportingManagerId) : null,
+      dateOfJoining: dto.dateOfJoining ? new Date(dto.dateOfJoining) : null,
+      role: dto.role,
+      roleId: roleDefinition?._id ?? null,
+      status: dto.status ?? AccountStatus.ACTIVE,
+      invitationStatus: sendInvitation ? InvitationStatus.PENDING : InvitationStatus.NOT_SENT,
+      loginEnabled: true,
+      firstLoginCompleted: false,
+      password: passwordHash,
+      mustChangePassword: true,
+      invitedAt: sendInvitation ? new Date() : null,
+      invitedBy: sendInvitation ? new Types.ObjectId(actor.id) : null,
+      createdBy: new Types.ObjectId(actor.id),
+      updatedBy: new Types.ObjectId(actor.id),
+    });
+
+    if (sendInvitation) {
+      await this.staffInvitationService.sendInvitation(user._id.toString(), actor);
+    } else if (process.env.NODE_ENV !== 'production') {
+      console.log(`[user-create] ${user.email} temp password: ${tempPassword}`);
+    }
+
+    await this.auditService.log({
+      userId: actor.id,
+      action: UserActivityAction.USER_CREATED,
+      module: 'users',
+      description: `Created internal user ${user.email}`,
+      entityType: 'User',
+      entityId: user._id.toString(),
+      newValue: { employeeId, email: user.email, role: user.role },
+    });
+
+    return this.enrichUser(user);
+  }
+
+  async update(id: string, dto: UpdateInternalUserDto, actor: AuthUser) {
+    const existing = await this.usersRepository.findInternalById(id);
+    if (!existing) {
+      throw new NotFoundException('User not found');
+    }
+
+    if (dto.email && dto.email.toLowerCase() !== existing.email) {
+      if (await this.usersRepository.existsByEmail(dto.email, id)) {
+        throw new ConflictException('A user with this email already exists');
+      }
+    }
+
+    if (dto.employeeId && dto.employeeId !== existing.employeeId) {
+      if (await this.usersRepository.existsByEmployeeId(dto.employeeId, id)) {
+        throw new ConflictException('Employee ID already exists');
+      }
+    }
+
+    if (dto.reportingManagerId) {
+      if (dto.reportingManagerId === id) {
+        throw new BadRequestException('Reporting manager cannot be self');
+      }
+      await this.validateReportingManager(dto.reportingManagerId);
+    }
+
+    if (dto.role) {
+      this.assertInternalRole(dto.role);
+    }
+
+    let departmentName = existing.department;
+    let designationName = existing.designation;
+
+    if (dto.departmentId) {
+      const department = await this.orgRepository.findDepartmentById(dto.departmentId);
+      if (!department) {
+        throw new BadRequestException('Department not found');
+      }
+      departmentName = department.name;
+    }
+
+    if (dto.designationId) {
+      const designation = await this.orgRepository.findDesignationById(dto.designationId);
+      if (!designation) {
+        throw new BadRequestException('Designation not found');
+      }
+      designationName = designation.name;
+    }
+
+    if (dto.teamId) {
+      const team = await this.orgRepository.findTeamById(dto.teamId);
+      if (!team) {
+        throw new BadRequestException('Team not found');
+      }
+    }
+
+    const firstName = dto.firstName?.trim() ?? existing.firstName;
+    const lastName = dto.lastName?.trim() ?? existing.lastName;
+    const roleDefinition = dto.role ? await this.orgRepository.findRoleByCode(dto.role) : null;
+
+    const updated = await this.usersRepository.updateById(id, {
+      ...(dto.firstName !== undefined && { firstName: dto.firstName.trim() }),
+      ...(dto.lastName !== undefined && { lastName: dto.lastName.trim() }),
+      ...(dto.firstName !== undefined || dto.lastName !== undefined
+        ? { name: buildFullName(firstName, lastName, existing.name) }
+        : {}),
+      ...(dto.email && { email: dto.email.toLowerCase().trim() }),
+      ...(dto.phone !== undefined && { phone: dto.phone.trim() }),
+      ...(dto.address !== undefined && { address: dto.address.trim() }),
+      ...(dto.gender !== undefined && { gender: dto.gender }),
+      ...(dto.employeeId !== undefined && { employeeId: dto.employeeId.trim() }),
+      ...(dto.departmentId && {
+        departmentId: new Types.ObjectId(dto.departmentId),
+        department: departmentName,
+      }),
+      ...(dto.designationId && {
+        designationId: new Types.ObjectId(dto.designationId),
+        designation: designationName,
+      }),
+      ...(dto.teamId && { teamId: new Types.ObjectId(dto.teamId) }),
+      ...(dto.reportingManagerId !== undefined && {
+        reportingManagerId: dto.reportingManagerId
+          ? new Types.ObjectId(dto.reportingManagerId)
+          : null,
+      }),
+      ...(dto.dateOfJoining !== undefined && {
+        dateOfJoining: dto.dateOfJoining ? new Date(dto.dateOfJoining) : null,
+      }),
+      ...(dto.role && { role: dto.role, roleId: roleDefinition?._id ?? null }),
+      ...(dto.status && { status: dto.status }),
+      updatedBy: new Types.ObjectId(actor.id),
+    });
+
+    if (!updated) {
+      throw new NotFoundException('User not found');
+    }
+
+    await this.auditService.log({
+      userId: actor.id,
+      action: UserActivityAction.USER_UPDATED,
+      module: 'users',
+      description: `Updated user ${updated.email}`,
+      entityType: 'User',
+      entityId: id,
+      oldValue: { role: existing.role, department: existing.department },
+      newValue: { role: updated.role, department: updated.department },
+    });
+
+    return this.enrichUser(updated);
+  }
+
+  async updateStatus(id: string, status: AccountStatus, actor: AuthUser) {
+    const user = await this.usersRepository.findInternalById(id);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const updated = await this.usersRepository.updateById(id, {
+      status,
+      updatedBy: new Types.ObjectId(actor.id),
+    });
+
+    await this.auditService.log({
+      userId: actor.id,
+      action:
+        status === AccountStatus.ACTIVE
+          ? UserActivityAction.ACCOUNT_ACTIVATED
+          : UserActivityAction.ACCOUNT_DEACTIVATED,
+      module: 'users',
+      description: `${status === AccountStatus.ACTIVE ? 'Activated' : 'Deactivated'} user ${user.email}`,
+      entityType: 'User',
+      entityId: id,
+      oldValue: { status: user.status },
+      newValue: { status },
+    });
+
+    return this.enrichUser(updated!);
+  }
+
+  async updateLoginEnabled(id: string, loginEnabled: boolean, actor: AuthUser) {
+    const user = await this.usersRepository.findInternalById(id);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const updated = await this.usersRepository.updateById(id, {
+      loginEnabled,
+      updatedBy: new Types.ObjectId(actor.id),
+    });
+
+    await this.auditService.log({
+      userId: actor.id,
+      action: loginEnabled ? UserActivityAction.LOGIN_ENABLED : UserActivityAction.LOGIN_DISABLED,
+      module: 'users',
+      description: `${loginEnabled ? 'Enabled' : 'Disabled'} login for ${user.email}`,
+      entityType: 'User',
+      entityId: id,
+      newValue: { loginEnabled },
+    });
+
+    return this.enrichUser(updated!);
+  }
+
+  async resetPassword(id: string, actor: AuthUser) {
+    return this.staffInvitationService.sendInvitation(id, actor, { resend: true });
+  }
+
+  async remove(id: string, actor: AuthUser) {
+    const user = await this.usersRepository.findInternalById(id);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const updated = await this.usersRepository.softDeleteById(id);
+    await this.auditService.log({
+      userId: actor.id,
+      action: 'User Deleted',
+      module: 'users',
+      description: `Soft-deleted user ${user.email}`,
+      entityType: 'User',
+      entityId: id,
+    });
+
+    return serializeUser(updated!);
+  }
+
+  async updateOwnProfile(userId: string, data: { phone?: string; address?: string }) {
+    const user = await this.usersRepository.findInternalById(userId);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    const updated = await this.usersRepository.updateById(userId, {
+      ...(data.phone !== undefined && { phone: data.phone.trim() }),
+      ...(data.address !== undefined && { address: data.address.trim() }),
+      updatedBy: new Types.ObjectId(userId),
+    });
+
+    return this.enrichUser(updated!);
+  }
+
+  async exportUsers(options: UserQueryOptions) {
+    const result = await this.findPaginated({ ...options, limit: 1000, page: 1 });
+    return result.items;
+  }
+
+  private async enrichUser(user: UserDocument) {
+    const serialized = serializeUser(user);
+    const [manager, team, department] = await Promise.all([
+      user.reportingManagerId
+        ? this.usersRepository.findById(user.reportingManagerId.toString())
+        : null,
+      user.teamId ? this.orgRepository.findTeamById(user.teamId.toString()) : null,
+      user.departmentId ? this.orgRepository.findDepartmentById(user.departmentId.toString()) : null,
+    ]);
+
+    return {
+      ...serialized,
+      reportingManagerName: manager ? manager.name : null,
+      teamName: team?.name ?? null,
+      departmentName: department?.name ?? (serialized.department as string | undefined) ?? null,
+    };
+  }
+
+  private async validateReportingManager(managerId: string) {
+    const manager = await this.usersRepository.findInternalById(managerId);
+    if (!manager) {
+      throw new BadRequestException('Reporting manager not found');
+    }
+  }
+
+  private assertInternalRole(role: Role) {
+    if (role === Role.CLIENT) {
+      throw new BadRequestException('Client role cannot be assigned to internal users');
+    }
+  }
+
+  private async resolveEmployeeId(manualId?: string) {
+    const mode = this.configService.get<string>('employeeId.mode', 'auto');
+    if (mode === 'manual') {
+      if (!manualId?.trim()) {
+        throw new BadRequestException('Employee ID is required in manual mode');
+      }
+      return manualId.trim();
+    }
+    if (manualId?.trim()) {
+      return manualId.trim();
+    }
+    return this.sequencesRepository.getNextEmployeeId();
+  }
+
+  private generateTemporaryPassword() {
+    return `Tmp@${Math.random().toString(36).slice(2, 10)}!`;
+  }
+}
