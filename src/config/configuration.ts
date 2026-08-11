@@ -36,4 +36,12 @@ export default () => ({
   employeeId: {
     mode: process.env.EMPLOYEE_ID_MODE ?? 'auto',
   },
+  s3: {
+    region: process.env.AWS_REGION ?? 'ap-south-1',
+    accessKeyId: process.env.AWS_ACCESS_KEY_ID ?? '',
+    secretAccessKey: process.env.AWS_SECRET_ACCESS_KEY ?? '',
+    bucket: process.env.AWS_S3_BUCKET ?? 'cdn.mirakitech.com',
+    cdnBaseUrl: process.env.AWS_CDN_BASE_URL ?? 'https://cdn.mirakitech.com',
+    appPrefix: process.env.AWS_S3_APP_PREFIX ?? 'pm-tool',
+  },
 });

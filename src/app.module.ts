@@ -22,6 +22,9 @@ import { TicketsModule } from './tickets/tickets.module';
 import { OrgModule } from './org/org.module';
 import { UsersModule } from './users/users.module';
 import { DashboardModule } from './dashboard/dashboard.module';
+import { ReportsModule } from './reports/reports.module';
+import { SettingsModule } from './settings/settings.module';
+import { UploadsModule } from './uploads/uploads.module';
 
 @Module({
   imports: [
@@ -64,6 +67,9 @@ import { DashboardModule } from './dashboard/dashboard.module';
     NotificationsModule,
     PortalModule,
     DashboardModule,
+    ReportsModule,
+    SettingsModule,
+    UploadsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

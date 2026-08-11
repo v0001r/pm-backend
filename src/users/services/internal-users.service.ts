@@ -1,11 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Types } from 'mongoose';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
 import { AuditService } from '../../audit/audit.service';
 import { AuthUser } from '../../common/interfaces/auth-user.interface';
 import {
@@ -17,6 +19,7 @@ import {
 import { hashPassword } from '../../common/helpers/password.helper';
 import { SequencesRepository } from '../../sequences/sequences.repository';
 import { OrgRepository } from '../../org/org.repository';
+import { Ticket, TicketDocument } from '../../tickets/schemas/ticket.schema';
 import { CreateInternalUserDto, UpdateInternalUserDto } from '../dto/internal-user.dto';
 import { UserQueryOptions } from '../interfaces/user-query.interface';
 import { UsersRepository } from '../repositories/users.repository';
@@ -33,6 +36,7 @@ export class InternalUsersService {
     private readonly staffInvitationService: StaffInvitationService,
     private readonly auditService: AuditService,
     private readonly configService: ConfigService,
+    @InjectModel(Ticket.name) private readonly ticketModel: Model<TicketDocument>,
   ) {}
 
   async findPaginated(options: UserQueryOptions) {
@@ -306,9 +310,21 @@ export class InternalUsersService {
   }
 
   async remove(id: string, actor: AuthUser) {
+    if (actor.role !== Role.ADMIN) {
+      throw new ForbiddenException('Only administrators can delete users');
+    }
+
     const user = await this.usersRepository.findInternalById(id);
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+
+    const assignedTicketCount = await this.ticketModel.countDocuments({
+      assignedTo: new Types.ObjectId(id),
+      isDeleted: false,
+    });
+    if (assignedTicketCount > 0) {
+      throw new BadRequestException('Cannot delete a user with assigned tickets');
     }
 
     const updated = await this.usersRepository.softDeleteById(id);

@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { AuditModule } from '../audit/audit.module';
-import { NotificationsModule } from '../notifications/notifications.module';
+import { SettingsModule } from '../settings/settings.module';
 import { ProjectsModule } from '../projects/projects.module';
 import { SequencesModule } from '../sequences/sequences.module';
 import { SlaModule } from '../sla/sla.module';
@@ -24,7 +24,7 @@ import { TicketsService } from './tickets.service';
     ProjectsModule,
     SequencesModule,
     AuditModule,
-    NotificationsModule,
+    SettingsModule,
     SlaModule,
     MongooseModule.forFeature([
       { name: Ticket.name, schema: TicketSchema },

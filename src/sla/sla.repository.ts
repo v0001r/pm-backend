@@ -33,11 +33,18 @@ export class SlaRepository {
   }
 
   upsertPolicy(data: Partial<SlaPolicy>) {
-    return this.policyModel.findOneAndUpdate(
-      { priority: data.priority, subscriptionType: data.subscriptionType },
-      data,
-      { upsert: true, new: true },
-    );
+    const { priority, subscriptionType = 'Standard', ...fields } = data;
+    return this.policyModel
+      .findOneAndUpdate(
+        { priority, subscriptionType },
+        { $set: fields, $setOnInsert: { priority, subscriptionType } },
+        { upsert: true, new: true },
+      )
+      .exec();
+  }
+
+  updatePolicy(id: string, data: Partial<Pick<SlaPolicy, 'assignmentSlaMinutes' | 'resolutionSlaMinutes'>>) {
+    return this.policyModel.findByIdAndUpdate(id, { $set: data }, { new: true }).exec();
   }
 
   createCycle(data: Partial<TicketSlaCycle>) {

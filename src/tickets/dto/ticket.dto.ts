@@ -9,11 +9,14 @@ import {
   IsOptional,
   IsString,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { Priority, TicketStatus } from '../../common/enums';
+import { UploadedFileRefDto } from '../../common/dto/uploaded-file-ref.dto';
 
 export class CreateTicketDto {
-  @ApiPropertyOptional({ example: 'TKT-000001' })
+  @ApiPropertyOptional({ example: 'TKT-001' })
   @IsOptional()
   @IsString()
   number?: string;
@@ -73,6 +76,12 @@ export class CreateTicketDto {
   @IsOptional()
   @IsDateString()
   dueAt?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => UploadedFileRefDto)
+  attachments?: UploadedFileRefDto[];
 }
 
 export class UpdateTicketDto {
@@ -212,6 +221,10 @@ export class QueryTicketsDto {
   @IsOptional()
   @IsDateString()
   createdTo?: string;
+
+  @IsOptional()
+  @IsString()
+  tag?: string;
 
   @IsOptional()
   @IsString()

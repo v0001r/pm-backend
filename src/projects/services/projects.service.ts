@@ -10,6 +10,7 @@ import { CreateProjectDto, UpdateProjectDto } from '../dto/project.dto';
 import { QueryProjectActivitiesDto } from '../dto/query-project-activities.dto';
 import { QueryProjectsDto } from '../dto/query-projects.dto';
 import { ProjectMembersRepository } from '../repositories/project-members.repository';
+import { ProjectTicketsRepository } from '../repositories/project-tickets.repository';
 import { ProjectsRepository } from '../repositories/projects.repository';
 import { SequencesRepository } from '../../sequences/sequences.repository';
 import { hasChanges, pickChanges } from '../utils/activity-diff.util';
@@ -34,6 +35,7 @@ const TRACKED_FIELDS = [
 export class ProjectsService {
   constructor(
     private readonly projectsRepository: ProjectsRepository,
+    private readonly projectTicketsRepository: ProjectTicketsRepository,
     private readonly sequencesRepository: SequencesRepository,
     private readonly membersRepository: ProjectMembersRepository,
     private readonly customersService: CustomersService,
@@ -204,6 +206,11 @@ export class ProjectsService {
 
   async remove(id: string, user: AuthUser) {
     this.accessService.assertAdmin(user);
+
+    const ticketCount = await this.projectTicketsRepository.countByProject(id);
+    if (ticketCount > 0) {
+      throw new BadRequestException('Cannot delete a project that has tickets');
+    }
 
     const project = await this.projectsRepository.softDeleteById(id);
     if (!project) {

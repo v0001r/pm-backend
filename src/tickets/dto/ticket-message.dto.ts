@@ -1,5 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsBoolean, IsOptional, IsString, MinLength } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsArray,
+  IsBoolean,
+  IsOptional,
+  IsString,
+  MinLength,
+  ValidateNested,
+} from 'class-validator';
+import { UploadedFileRefDto } from '../../common/dto/uploaded-file-ref.dto';
 
 export class CreateTicketMessageDto {
   @ApiProperty()
@@ -11,4 +20,11 @@ export class CreateTicketMessageDto {
   @IsOptional()
   @IsBoolean()
   isInternal?: boolean;
+
+  @ApiPropertyOptional({ type: [UploadedFileRefDto] })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => UploadedFileRefDto)
+  attachments?: UploadedFileRefDto[];
 }

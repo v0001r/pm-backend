@@ -46,7 +46,7 @@ export class CreateInternalUserDto {
   @IsEnum(Gender)
   gender?: Gender;
 
-  @ApiPropertyOptional({ example: 'EMP-000001' })
+  @ApiPropertyOptional({ example: 'EMP-001' })
   @IsOptional()
   @IsString()
   employeeId?: string;

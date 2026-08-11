@@ -8,6 +8,7 @@ import {
   CUSTOMER_ID_SEQUENCE_KEY,
   EMPLOYEE_ID_PREFIX,
   EMPLOYEE_ID_SEQUENCE_KEY,
+  formatSequenceId,
   TICKET_ID_PREFIX,
   TICKET_ID_SEQUENCE_KEY,
   PROJECT_ID_PREFIX,
@@ -48,6 +49,6 @@ export class SequencesRepository {
       )
       .exec();
 
-    return `${prefix}-${String(sequence.value).padStart(6, '0')}`;
+    return formatSequenceId(prefix, sequence.value);
   }
 }

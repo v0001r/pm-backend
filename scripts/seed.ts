@@ -17,6 +17,7 @@ import { SequencesRepository } from '../src/sequences/sequences.repository';
 import { OrgRepository } from '../src/org/org.repository';
 import { SlaRepository } from '../src/sla/sla.repository';
 import { SlaEngineService } from '../src/sla/sla-engine.service';
+import { CompanySettingsService } from '../src/settings/company-settings.service';
 
 const DEMO_PASSWORD = 'Password@123';
 
@@ -34,6 +35,9 @@ async function seed() {
   const orgRepository = app.get(OrgRepository);
   const slaRepository = app.get(SlaRepository);
   const slaEngine = app.get(SlaEngineService);
+  const companySettingsService = app.get(CompanySettingsService);
+
+  await companySettingsService.seedDefaults();
 
   const passwordHash = await hashPassword(DEMO_PASSWORD);
 

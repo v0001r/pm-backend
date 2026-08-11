@@ -26,6 +26,7 @@ import { ProjectsRepository } from '../projects/repositories/projects.repository
 import { SequencesRepository } from '../sequences/sequences.repository';
 import { SlaEngineService } from '../sla/sla-engine.service';
 import { SlaRepository } from '../sla/sla.repository';
+import { TicketSlaCycleDocument } from '../sla/schemas/ticket-sla-cycle.schema';
 import { CreateTicketDto, TransitionTicketDto, UpdateTicketDto } from './dto/ticket.dto';
 import { CreateTicketMessageDto } from './dto/ticket-message.dto';
 import { TicketQueryOptions } from './interfaces/ticket-query.interface';
@@ -112,6 +113,7 @@ export class TicketsService {
       body: dto.description,
       isInternal: false,
       commentType: CommentType.PUBLIC,
+      attachments: dto.attachments ?? [],
     });
 
     const cycle = await this.slaEngine.startCycle(ticket._id.toString(), priority);
@@ -205,6 +207,9 @@ export class TicketsService {
     }
 
     if (dto.status && dto.status !== existing.status) {
+      if (normalizeTicketStatus(existing.status) === TicketStatus.CANCELLED) {
+        throw new BadRequestException('Cancelled tickets cannot be changed to another status');
+      }
       return this.transition(id, { status: dto.status, comment: dto.closureComment }, user);
     }
 
@@ -245,6 +250,10 @@ export class TicketsService {
 
     const toStatus = normalizeTicketStatus(dto.status);
     const fromStatus = normalizeTicketStatus(ticket.status);
+
+    if (fromStatus === TicketStatus.CANCELLED) {
+      throw new BadRequestException('Cancelled tickets cannot be changed to another status');
+    }
 
     if (!canTransition(fromStatus, toStatus)) {
       throw new BadRequestException(`Cannot transition from ${ticket.status} to ${dto.status}`);
@@ -386,6 +395,7 @@ export class TicketsService {
       body: dto.body,
       isInternal,
       commentType: isInternal ? CommentType.INTERNAL : CommentType.PUBLIC,
+      attachments: dto.attachments ?? [],
     });
 
     await this.ticketsRepository.updateById(ticketId, { lastActivityAt: new Date() });
@@ -428,17 +438,42 @@ export class TicketsService {
     return serializeTicket(ticket);
   }
 
-  private async getSlaSummary(ticket: TicketDocument) {
-    if (!ticket.currentSlaCycleId) return null;
-    const cycle = await this.slaRepository.findCycleById(ticket.currentSlaCycleId.toString());
-    if (!cycle) return null;
+  private serializeSlaCycle(cycle: TicketSlaCycleDocument) {
     return {
+      _id: cycle._id.toString(),
       cycleNumber: cycle.cycleNumber,
-      assignmentSlaDueAt: cycle.assignmentSlaDueAt,
-      assignmentSlaStatus: this.slaEngine.computeLiveStatus(cycle.assignmentSlaDueAt, cycle.assignmentSlaMetAt),
-      resolutionSlaDueAt: cycle.resolutionSlaDueAt,
-      resolutionSlaStatus: this.slaEngine.computeLiveStatus(cycle.resolutionSlaDueAt, cycle.resolutionSlaMetAt),
-      history: await this.slaRepository.findCyclesByTicketId(ticket._id.toString()),
+      assignmentSlaDueAt: cycle.assignmentSlaDueAt?.toISOString() ?? null,
+      assignmentSlaMetAt: cycle.assignmentSlaMetAt?.toISOString() ?? null,
+      assignmentSlaStatus: cycle.assignmentSlaStatus,
+      assignmentSlaBreached: cycle.assignmentSlaBreached,
+      resolutionSlaDueAt: cycle.resolutionSlaDueAt?.toISOString() ?? null,
+      resolutionSlaMetAt: cycle.resolutionSlaMetAt?.toISOString() ?? null,
+      resolutionSlaStatus: cycle.resolutionSlaStatus,
+      resolutionSlaBreached: cycle.resolutionSlaBreached,
+      startedAt: cycle.startedAt.toISOString(),
+      endedAt: cycle.endedAt?.toISOString() ?? null,
+    };
+  }
+
+  private async getSlaSummary(ticket: TicketDocument) {
+    const history = await this.slaRepository.findCyclesByTicketId(ticket._id.toString());
+    if (!history.length) return null;
+
+    const currentCycle = ticket.currentSlaCycleId
+      ? history.find((cycle) => cycle._id.equals(ticket.currentSlaCycleId)) ?? history[0]
+      : history[0];
+
+    return {
+      cycleNumber: currentCycle.cycleNumber,
+      assignmentSlaDueAt: currentCycle.assignmentSlaDueAt?.toISOString() ?? null,
+      assignmentSlaStatus: currentCycle.assignmentSlaMetAt
+        ? currentCycle.assignmentSlaStatus
+        : this.slaEngine.computeLiveStatus(currentCycle.assignmentSlaDueAt, currentCycle.assignmentSlaMetAt),
+      resolutionSlaDueAt: currentCycle.resolutionSlaDueAt?.toISOString() ?? null,
+      resolutionSlaStatus: currentCycle.resolutionSlaMetAt
+        ? currentCycle.resolutionSlaStatus
+        : this.slaEngine.computeLiveStatus(currentCycle.resolutionSlaDueAt, currentCycle.resolutionSlaMetAt),
+      history: history.map((cycle) => this.serializeSlaCycle(cycle)),
     };
   }
 

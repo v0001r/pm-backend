@@ -34,10 +34,10 @@ export class TicketMessage {
   editedAt?: Date | null;
 
   @Prop({
-    type: [{ name: String, size: String }],
+    type: [{ name: String, size: String, url: String, key: String, contentType: String }],
     default: [],
   })
-  attachments: { name: string; size: string }[];
+  attachments: { name: string; size: string; url?: string; key?: string; contentType?: string }[];
 }
 
 export const TicketMessageSchema = SchemaFactory.createForClass(TicketMessage);

@@ -21,9 +21,8 @@ export class MailService {
   constructor(private readonly configService: ConfigService) {}
 
   async send(payload: MailPayload) {
-    const enabled = this.configService.get<boolean>('mail.enabled', false);
-
-    if (!enabled || process.env.NODE_ENV !== 'production') {
+    const delivery = this.getDeliveryStatus();
+    if (!delivery.available) {
       console.log(`[mail:${payload.template}] to=${payload.to} subject="${payload.subject}"`);
       console.log(JSON.stringify(payload.context, null, 2));
       return { delivered: false, logged: true };
@@ -31,6 +30,33 @@ export class MailService {
 
     // Production SMTP integration point
     return { delivered: true, logged: false };
+  }
+
+  getDeliveryStatus() {
+    const enabled = this.configService.get<boolean>('mail.enabled', false);
+    const isProduction = process.env.NODE_ENV === 'production';
+
+    if (enabled && isProduction) {
+      return {
+        available: true,
+        mode: 'live' as const,
+        message: 'Email delivery is configured and ready to send notifications.',
+      };
+    }
+
+    if (enabled) {
+      return {
+        available: false,
+        mode: 'log-only' as const,
+        message: 'MAIL_ENABLED is set, but emails are only logged outside production.',
+      };
+    }
+
+    return {
+      available: false,
+      mode: 'disabled' as const,
+      message: 'Email is not configured. Set MAIL_ENABLED=true to enable notification delivery.',
+    };
   }
 
   async sendInvitation(to: string, context: { name: string; companyName: string; activateUrl: string }) {

@@ -1,12 +1,20 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { Priority, TicketStatus } from '../common/enums';
 import { Category, CategoryDocument } from '../categories/schemas/category.schema';
 import { Ticket, TicketDocument } from '../tickets/schemas/ticket.schema';
 import { serializeTicket } from '../tickets/utils/ticket.serializer';
+import { DashboardQueryDto } from './dto/dashboard-query.dto';
 
 type KpiMetric = { value: number; trend: number };
+
+type DateRange = {
+  from: Date;
+  to: Date;
+  previousFrom: Date;
+  previousTo: Date;
+};
 
 function startOfDay(date: Date) {
   const d = new Date(date);
@@ -34,15 +42,15 @@ export class DashboardService {
     @InjectModel(Category.name) private readonly categoryModel: Model<CategoryDocument>,
   ) {}
 
-  async getAdminDashboard() {
-    const now = new Date();
-    const sevenDaysAgo = startOfDay(new Date(now.getTime() - 6 * 86400000));
-    const previousWeekStart = startOfDay(new Date(now.getTime() - 13 * 86400000));
-    const previousWeekEnd = endOfDay(new Date(now.getTime() - 7 * 86400000));
-    const currentWeekStart = sevenDaysAgo;
+  async getAdminDashboard(query: DashboardQueryDto = {}) {
+    const entityFilter = this.buildEntityFilter(query);
+    const range = this.resolveDateRange(query);
 
     const closedStatuses = [TicketStatus.RESOLVED, TicketStatus.CLOSED, TicketStatus.CANCELLED];
     const highPriorities = [Priority.HIGH, Priority.CRITICAL, Priority.P1, Priority.P2];
+
+    const currentFilter = this.withCreatedAtRange(entityFilter, range.from, range.to);
+    const previousFilter = this.withCreatedAtRange(entityFilter, range.previousFrom, range.previousTo);
 
     const [
       total,
@@ -53,60 +61,68 @@ export class DashboardService {
       closed,
       highPriority,
       overdue,
-      createdCurrentWeek,
-      createdPreviousWeek,
-      newCurrentWeek,
-      newPreviousWeek,
-      inProgressCurrentWeek,
-      inProgressPreviousWeek,
-      assignedCurrentWeek,
-      assignedPreviousWeek,
-      resolvedCurrentWeek,
-      resolvedPreviousWeek,
-      closedCurrentWeek,
-      closedPreviousWeek,
-      highPriorityCurrentWeek,
-      highPriorityPreviousWeek,
-      overdueCurrentWeek,
-      overduePreviousWeek,
+      createdCurrentPeriod,
+      createdPreviousPeriod,
+      newCurrentPeriod,
+      newPreviousPeriod,
+      inProgressCurrentPeriod,
+      inProgressPreviousPeriod,
+      assignedCurrentPeriod,
+      assignedPreviousPeriod,
+      resolvedCurrentPeriod,
+      resolvedPreviousPeriod,
+      closedCurrentPeriod,
+      closedPreviousPeriod,
+      highPriorityCurrentPeriod,
+      highPriorityPreviousPeriod,
+      overdueCurrentPeriod,
+      overduePreviousPeriod,
       byStatus,
       byPriority,
       byCategory,
       recentTickets,
     ] = await Promise.all([
-      this.ticketModel.countDocuments(this.baseFilter),
-      this.ticketModel.countDocuments({ ...this.baseFilter, status: TicketStatus.NEW }),
-      this.ticketModel.countDocuments({ ...this.baseFilter, status: TicketStatus.IN_PROGRESS }),
-      this.ticketModel.countDocuments({ ...this.baseFilter, status: TicketStatus.ASSIGNED }),
-      this.ticketModel.countDocuments({ ...this.baseFilter, status: TicketStatus.RESOLVED }),
-      this.ticketModel.countDocuments({ ...this.baseFilter, status: TicketStatus.CLOSED }),
-      this.ticketModel.countDocuments({ ...this.baseFilter, priority: { $in: highPriorities } }),
+      this.ticketModel.countDocuments(currentFilter),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.NEW }),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.IN_PROGRESS }),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.ASSIGNED }),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.RESOLVED }),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.CLOSED }),
+      this.ticketModel.countDocuments({ ...currentFilter, priority: { $in: highPriorities } }),
       this.ticketModel.countDocuments({
-        ...this.baseFilter,
+        ...currentFilter,
         status: { $nin: closedStatuses },
-        dueAt: { $lt: now, $ne: null },
+        dueAt: { $lt: new Date(), $ne: null },
       }),
-      this.countCreatedBetween(currentWeekStart, now),
-      this.countCreatedBetween(previousWeekStart, previousWeekEnd),
-      this.countCreatedBetween(currentWeekStart, now, { status: TicketStatus.NEW }),
-      this.countCreatedBetween(previousWeekStart, previousWeekEnd, { status: TicketStatus.NEW }),
-      this.countCreatedBetween(currentWeekStart, now, { status: TicketStatus.IN_PROGRESS }),
-      this.countCreatedBetween(previousWeekStart, previousWeekEnd, { status: TicketStatus.IN_PROGRESS }),
-      this.countCreatedBetween(currentWeekStart, now, { status: TicketStatus.ASSIGNED }),
-      this.countCreatedBetween(previousWeekStart, previousWeekEnd, { status: TicketStatus.ASSIGNED }),
-      this.countResolvedBetween(currentWeekStart, now),
-      this.countResolvedBetween(previousWeekStart, previousWeekEnd),
-      this.countCreatedBetween(currentWeekStart, now, { status: TicketStatus.CLOSED }),
-      this.countCreatedBetween(previousWeekStart, previousWeekEnd, { status: TicketStatus.CLOSED }),
-      this.countCreatedBetween(currentWeekStart, now, { priority: { $in: highPriorities } }),
-      this.countCreatedBetween(previousWeekStart, previousWeekEnd, { priority: { $in: highPriorities } }),
-      this.countOverdueCreatedBetween(currentWeekStart, now),
-      this.countOverdueCreatedBetween(previousWeekStart, previousWeekEnd),
-      this.aggregateByField('status'),
-      this.aggregateByField('priority'),
-      this.aggregateByCategory(),
+      this.ticketModel.countDocuments(currentFilter),
+      this.ticketModel.countDocuments(previousFilter),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.NEW }),
+      this.ticketModel.countDocuments({ ...previousFilter, status: TicketStatus.NEW }),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.IN_PROGRESS }),
+      this.ticketModel.countDocuments({ ...previousFilter, status: TicketStatus.IN_PROGRESS }),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.ASSIGNED }),
+      this.ticketModel.countDocuments({ ...previousFilter, status: TicketStatus.ASSIGNED }),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.RESOLVED }),
+      this.ticketModel.countDocuments({ ...previousFilter, status: TicketStatus.RESOLVED }),
+      this.ticketModel.countDocuments({ ...currentFilter, status: TicketStatus.CLOSED }),
+      this.ticketModel.countDocuments({ ...previousFilter, status: TicketStatus.CLOSED }),
+      this.ticketModel.countDocuments({ ...currentFilter, priority: { $in: highPriorities } }),
+      this.ticketModel.countDocuments({ ...previousFilter, priority: { $in: highPriorities } }),
+      this.ticketModel.countDocuments({
+        ...currentFilter,
+        status: { $nin: closedStatuses },
+        dueAt: { $lt: new Date(), $ne: null },
+      }),
+      this.ticketModel.countDocuments({
+        ...previousFilter,
+        status: { $nin: closedStatuses },
+        dueAt: { $lt: range.previousTo, $ne: null },
+      }),
+      this.aggregateByField('status', currentFilter),
+      this.aggregateByField('priority', currentFilter),
+      this.aggregateByCategory(currentFilter),
       this.ticketModel
-        .find(this.baseFilter)
+        .find(currentFilter)
         .sort({ updatedAt: -1 })
         .limit(6)
         .populate('clientId', 'name firstName lastName email company avatarHue')
@@ -115,17 +131,17 @@ export class DashboardService {
         .exec(),
     ]);
 
-    const trend = await this.buildDailyTrend(now);
+    const trend = await this.buildDailyTrend(range, entityFilter);
 
     const kpis: Record<string, KpiMetric> = {
-      total: { value: total, trend: percentChange(createdCurrentWeek, createdPreviousWeek) },
-      new: { value: newCount, trend: percentChange(newCurrentWeek, newPreviousWeek) },
-      inProgress: { value: inProgress, trend: percentChange(inProgressCurrentWeek, inProgressPreviousWeek) },
-      assigned: { value: assigned, trend: percentChange(assignedCurrentWeek, assignedPreviousWeek) },
-      resolved: { value: resolved, trend: percentChange(resolvedCurrentWeek, resolvedPreviousWeek) },
-      closed: { value: closed, trend: percentChange(closedCurrentWeek, closedPreviousWeek) },
-      highPriority: { value: highPriority, trend: percentChange(highPriorityCurrentWeek, highPriorityPreviousWeek) },
-      overdue: { value: overdue, trend: percentChange(overdueCurrentWeek, overduePreviousWeek) },
+      total: { value: total, trend: percentChange(createdCurrentPeriod, createdPreviousPeriod) },
+      new: { value: newCount, trend: percentChange(newCurrentPeriod, newPreviousPeriod) },
+      inProgress: { value: inProgress, trend: percentChange(inProgressCurrentPeriod, inProgressPreviousPeriod) },
+      assigned: { value: assigned, trend: percentChange(assignedCurrentPeriod, assignedPreviousPeriod) },
+      resolved: { value: resolved, trend: percentChange(resolvedCurrentPeriod, resolvedPreviousPeriod) },
+      closed: { value: closed, trend: percentChange(closedCurrentPeriod, closedPreviousPeriod) },
+      highPriority: { value: highPriority, trend: percentChange(highPriorityCurrentPeriod, highPriorityPreviousPeriod) },
+      overdue: { value: overdue, trend: percentChange(overdueCurrentPeriod, overduePreviousPeriod) },
     };
 
     return {
@@ -137,66 +153,91 @@ export class DashboardService {
         byCategory,
       },
       recentTickets: recentTickets.map(serializeTicket),
+      filters: {
+        dateFrom: range.from.toISOString(),
+        dateTo: range.to.toISOString(),
+      },
     };
   }
 
-  private countCreatedBetween(from: Date, to: Date, extra: Record<string, unknown> = {}) {
-    return this.ticketModel.countDocuments({
-      ...this.baseFilter,
-      ...extra,
+  private buildEntityFilter(query: DashboardQueryDto): Record<string, unknown> {
+    const filter: Record<string, unknown> = { ...this.baseFilter };
+
+    if (query.customerId) {
+      filter.customerId = new Types.ObjectId(query.customerId);
+    }
+    if (query.projectId) {
+      filter.projectId = new Types.ObjectId(query.projectId);
+    }
+    if (query.assignedTo) {
+      filter.assignedTo = new Types.ObjectId(query.assignedTo);
+    }
+
+    return filter;
+  }
+
+  private resolveDateRange(query: DashboardQueryDto): DateRange {
+    const now = new Date();
+    const to = query.dateTo ? endOfDay(new Date(query.dateTo)) : endOfDay(now);
+    const from = query.dateFrom ? startOfDay(new Date(query.dateFrom)) : startOfDay(new Date(to.getTime() - 6 * 86400000));
+
+    if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
+      throw new BadRequestException('Invalid date range');
+    }
+    if (from > to) {
+      throw new BadRequestException('dateFrom must be on or before dateTo');
+    }
+
+    const rangeMs = to.getTime() - from.getTime();
+    const previousTo = endOfDay(new Date(from.getTime() - 86400000));
+    const previousFrom = startOfDay(new Date(previousTo.getTime() - rangeMs));
+
+    return { from, to, previousFrom, previousTo };
+  }
+
+  private withCreatedAtRange(
+    filter: Record<string, unknown>,
+    from: Date,
+    to: Date,
+  ): Record<string, unknown> {
+    return {
+      ...filter,
       createdAt: { $gte: from, $lte: to },
-    });
+    };
   }
 
-  private countResolvedBetween(from: Date, to: Date) {
-    return this.ticketModel.countDocuments({
-      ...this.baseFilter,
-      resolvedAt: { $gte: from, $lte: to },
-    });
-  }
-
-  private countOverdueCreatedBetween(from: Date, to: Date) {
-    return this.ticketModel.countDocuments({
-      ...this.baseFilter,
-      status: { $nin: [TicketStatus.RESOLVED, TicketStatus.CLOSED, TicketStatus.CANCELLED] },
-      dueAt: { $lt: new Date(), $ne: null },
-      createdAt: { $gte: from, $lte: to },
-    });
-  }
-
-  private async buildDailyTrend(now: Date) {
+  private async buildDailyTrend(range: DateRange, entityFilter: Record<string, unknown>) {
     const days: { day: string; created: number; resolved: number }[] = [];
+    const cursor = startOfDay(range.from);
+    const end = startOfDay(range.to);
 
-    for (let offset = 6; offset >= 0; offset -= 1) {
-      const date = new Date(now);
-      date.setDate(date.getDate() - offset);
-      const from = startOfDay(date);
-      const to = endOfDay(date);
+    while (cursor <= end) {
+      const from = startOfDay(cursor);
+      const to = endOfDay(cursor);
 
       const [created, resolved] = await Promise.all([
+        this.ticketModel.countDocuments(this.withCreatedAtRange(entityFilter, from, to)),
         this.ticketModel.countDocuments({
-          ...this.baseFilter,
-          createdAt: { $gte: from, $lte: to },
-        }),
-        this.ticketModel.countDocuments({
-          ...this.baseFilter,
+          ...entityFilter,
           resolvedAt: { $gte: from, $lte: to },
         }),
       ]);
 
       days.push({
-        day: date.toLocaleDateString('en-GB', { weekday: 'short' }),
+        day: cursor.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }),
         created,
         resolved,
       });
+
+      cursor.setDate(cursor.getDate() + 1);
     }
 
     return days;
   }
 
-  private async aggregateByField(field: 'status' | 'priority') {
+  private async aggregateByField(field: 'status' | 'priority', filter: Record<string, unknown>) {
     const rows = await this.ticketModel.aggregate<{ _id: string; value: number }>([
-      { $match: this.baseFilter },
+      { $match: filter },
       { $group: { _id: `$${field}`, value: { $sum: 1 } } },
       { $sort: { value: -1 } },
     ]);
@@ -206,9 +247,9 @@ export class DashboardService {
       .map((row) => ({ name: row._id, value: row.value }));
   }
 
-  private async aggregateByCategory() {
+  private async aggregateByCategory(filter: Record<string, unknown>) {
     const rows = await this.ticketModel.aggregate<{ _id: unknown; value: number }>([
-      { $match: this.baseFilter },
+      { $match: filter },
       { $group: { _id: '$categoryId', value: { $sum: 1 } } },
       { $sort: { value: -1 } },
     ]);
