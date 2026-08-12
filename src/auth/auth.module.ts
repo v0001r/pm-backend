@@ -1,7 +1,6 @@
 import { Module, forwardRef } from '@nestjs/common';
 import { CustomersModule } from '../customers/customers.module';
 import { UsersModule } from '../users/users.module';
-import { Customer, CustomerSchema } from '../customers/schemas/customer.schema';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { JwtModule } from '@nestjs/jwt';
 import { MongooseModule } from '@nestjs/mongoose';
@@ -32,7 +31,6 @@ import { JwtStrategy } from './strategies/jwt.strategy';
     }),
     MongooseModule.forFeature([
       { name: User.name, schema: UserSchema },
-      { name: Customer.name, schema: CustomerSchema },
       { name: RefreshToken.name, schema: RefreshTokenSchema },
       { name: PasswordResetToken.name, schema: PasswordResetTokenSchema },
     ]),

@@ -13,7 +13,6 @@ import { comparePassword, hashPassword } from '../common/helpers/password.helper
 import { generateSecureToken, hashToken } from '../common/helpers/token.helper';
 import { sanitizeUser } from '../common/helpers/user.helper';
 import { AccountStatus, Role } from '../common/enums';
-import { Customer, CustomerDocument } from '../customers/schemas/customer.schema';
 import { StaffInvitationService } from '../users/services/staff-invitation.service';
 import {
   ChangePasswordDto,
@@ -38,7 +37,6 @@ interface TokenPayload {
 export class AuthService {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
-    @InjectModel(Customer.name) private readonly customerModel: Model<CustomerDocument>,
     @InjectModel(RefreshToken.name)
     private readonly refreshTokenModel: Model<RefreshTokenDocument>,
     @InjectModel(PasswordResetToken.name)
@@ -63,29 +61,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email address or password');
     }
 
-    if (user.status !== AccountStatus.ACTIVE) {
-      throw new ForbiddenException('This account is not active. Contact your administrator.');
-    }
-
-    if (user.loginEnabled === false) {
-      throw new ForbiddenException('Login is disabled for this account. Contact your administrator.');
-    }
-
-    if (user.role === Role.CLIENT && user.customerId) {
-      const customer = await this.customerModel.findById(user.customerId).exec();
-      if (!customer || customer.isDeleted || customer.status !== AccountStatus.ACTIVE) {
-        throw new ForbiddenException('Your organization account is not active. Contact your administrator.');
-      }
-    }
-
-    if (user.mustChangePassword) {
-      const tokens = await this.issueTokenPair(user, req);
-      return {
-        user: sanitizeUser(user),
-        mustChangePassword: true,
-        ...tokens,
-      };
-    }
+    this.assertUserCanLogin(user);
 
     user.lastLogin = new Date();
     await user.save();
@@ -93,6 +69,7 @@ export class AuthService {
     const tokens = await this.issueTokenPair(user, req);
     return {
       user: sanitizeUser(user),
+      ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
       ...tokens,
     };
   }
@@ -124,9 +101,16 @@ export class AuthService {
       .findOne({ _id: payload.sub, isDeleted: false })
       .exec();
 
-    if (!user || user.status !== AccountStatus.ACTIVE) {
+    if (!user) {
       await this.revokeTokenFamily(payload.family);
       throw new UnauthorizedException('Account is no longer active');
+    }
+
+    try {
+      this.assertUserCanLogin(user);
+    } catch (error) {
+      await this.revokeTokenFamily(payload.family);
+      throw error;
     }
 
     stored.isRevoked = true;
@@ -278,14 +262,22 @@ export class AuthService {
     return this.findActiveUserById(userId);
   }
 
+  private assertUserCanLogin(user: UserDocument) {
+    if (user.status !== AccountStatus.ACTIVE) {
+      throw new ForbiddenException('This account is not active. Contact your administrator.');
+    }
+
+    if (user.loginEnabled === false) {
+      throw new ForbiddenException('Login is disabled for this account. Contact your administrator.');
+    }
+  }
+
   private async findActiveUserById(userId: string) {
     const user = await this.userModel.findOne({ _id: userId, isDeleted: false }).exec();
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    if (user.status !== AccountStatus.ACTIVE) {
-      throw new ForbiddenException('Account is not active');
-    }
+    this.assertUserCanLogin(user);
     return user;
   }
 
