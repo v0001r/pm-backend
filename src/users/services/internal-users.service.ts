@@ -129,7 +129,9 @@ export class InternalUsersService {
     });
 
     if (sendInvitation) {
-      await this.staffInvitationService.sendInvitation(user._id.toString(), actor);
+      await this.staffInvitationService.sendInvitation(user._id.toString(), actor, {
+        temporaryPassword: tempPassword,
+      });
     } else if (process.env.NODE_ENV !== 'production') {
       console.log(`[user-create] ${user.email} temp password: ${tempPassword}`);
     }

@@ -27,7 +27,11 @@ export class StaffInvitationService {
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
   ) {}
 
-  async sendInvitation(userId: string, actor: AuthUser, options: { resend?: boolean } = {}) {
+  async sendInvitation(
+    userId: string,
+    actor: AuthUser,
+    options: { resend?: boolean; temporaryPassword?: string } = {},
+  ) {
     const user = await this.userModel
       .findOne({ _id: userId, isDeleted: false })
       .select('+password')
@@ -41,7 +45,7 @@ export class StaffInvitationService {
       throw new BadRequestException('Cannot invite an inactive user');
     }
 
-    const tempPassword = this.generateTemporaryPassword();
+    const tempPassword = options.temporaryPassword ?? this.generateTemporaryPassword();
     user.password = await hashPassword(tempPassword);
     user.mustChangePassword = true;
     user.firstLoginCompleted = false;
