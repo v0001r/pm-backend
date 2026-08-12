@@ -64,18 +64,22 @@ export class InternalUsersService {
       throw new ConflictException('A user with this email already exists');
     }
 
-    const department = await this.orgRepository.findDepartmentById(dto.departmentId);
-    if (!department) {
+    const department = dto.departmentId
+      ? await this.orgRepository.findDepartmentById(dto.departmentId)
+      : null;
+    if (dto.departmentId && !department) {
       throw new BadRequestException('Department not found');
     }
 
-    const designation = await this.orgRepository.findDesignationById(dto.designationId);
-    if (!designation) {
+    const designation = dto.designationId
+      ? await this.orgRepository.findDesignationById(dto.designationId)
+      : null;
+    if (dto.designationId && !designation) {
       throw new BadRequestException('Designation not found');
     }
 
-    const team = await this.orgRepository.findTeamById(dto.teamId);
-    if (!team) {
+    const team = dto.teamId ? await this.orgRepository.findTeamById(dto.teamId) : null;
+    if (dto.teamId && !team) {
       throw new BadRequestException('Team not found');
     }
 
@@ -103,11 +107,11 @@ export class InternalUsersService {
       phone: dto.phone.trim(),
       address: dto.address?.trim() ?? '',
       gender: dto.gender,
-      department: department.name,
-      departmentId: department._id,
-      designation: designation.name,
-      designationId: designation._id,
-      teamId: team._id,
+      department: department?.name ?? '',
+      departmentId: department?._id ?? null,
+      designation: designation?.name ?? '',
+      designationId: designation?._id ?? null,
+      teamId: team?._id ?? null,
       reportingManagerId: dto.reportingManagerId ? new Types.ObjectId(dto.reportingManagerId) : null,
       dateOfJoining: dto.dateOfJoining ? new Date(dto.dateOfJoining) : null,
       role: dto.role,

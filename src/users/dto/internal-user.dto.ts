@@ -49,17 +49,20 @@ export class CreateInternalUserDto {
   @IsString()
   employeeId?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsMongoId()
-  departmentId: string;
+  departmentId?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsMongoId()
-  designationId: string;
+  designationId?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsMongoId()
-  teamId: string;
+  teamId?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
