@@ -13,6 +13,7 @@ import { comparePassword, hashPassword } from '../common/helpers/password.helper
 import { generateSecureToken, hashToken } from '../common/helpers/token.helper';
 import { sanitizeUser } from '../common/helpers/user.helper';
 import { AccountStatus, Role } from '../common/enums';
+import { MailService } from '../mail/mail.service';
 import { StaffInvitationService } from '../users/services/staff-invitation.service';
 import {
   ChangePasswordDto,
@@ -44,6 +45,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly staffInvitationService: StaffInvitationService,
+    private readonly mailService: MailService,
   ) {}
 
   async login(dto: LoginDto, req: Request) {
@@ -180,6 +182,11 @@ export class AuthService {
 
     const frontendUrl = this.configService.get<string>('passwordReset.frontendUrl');
     const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
+
+    await this.mailService.sendPasswordReset(user.email, {
+      name: user.name ?? user.firstName ?? user.email,
+      resetUrl,
+    });
 
     if (process.env.NODE_ENV !== 'production') {
       console.log(`[password-reset] ${user.email}: ${resetUrl}`);

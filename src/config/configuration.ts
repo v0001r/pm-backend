@@ -28,6 +28,11 @@ export default () => ({
   },
   mail: {
     enabled: process.env.MAIL_ENABLED === 'true',
+    from: process.env.MAIL_FROM ?? 'noreply@helpdesk.local',
+    fromName: process.env.MAIL_FROM_NAME ?? 'Helpdesk PM',
+    apiToken: process.env.MAILTRAP_API_TOKEN ?? '',
+    sandbox: process.env.MAILTRAP_USE_SANDBOX !== 'false',
+    inboxId: parseInt(process.env.MAILTRAP_INBOX_ID ?? '0', 10) || undefined,
   },
   invitation: {
     expiresInHours: parseInt(process.env.INVITATION_EXPIRES_HOURS ?? '72', 10),
