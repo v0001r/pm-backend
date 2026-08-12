@@ -14,6 +14,7 @@ import {
 import { Type } from 'class-transformer';
 import { Priority, TicketStatus } from '../../common/enums';
 import { UploadedFileRefDto } from '../../common/dto/uploaded-file-ref.dto';
+import { IsSubjectField } from '../../common/validators/field-validators';
 
 export class CreateTicketDto {
   @ApiPropertyOptional({ example: 'TKT-001' })
@@ -22,8 +23,7 @@ export class CreateTicketDto {
   number?: string;
 
   @ApiProperty({ example: 'Login page not loading' })
-  @IsString()
-  @MinLength(1)
+  @IsSubjectField()
   subject: string;
 
   @ApiProperty()
@@ -86,8 +86,7 @@ export class CreateTicketDto {
 
 export class UpdateTicketDto {
   @IsOptional()
-  @IsString()
-  @MinLength(1)
+  @IsSubjectField({ optional: true })
   subject?: string;
 
   @IsOptional()

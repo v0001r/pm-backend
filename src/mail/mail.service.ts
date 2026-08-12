@@ -1,4 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { appendFile, mkdir } from 'fs/promises';
+import { join } from 'path';
+import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 
 export type MailTemplate =
@@ -18,18 +20,35 @@ export interface MailPayload {
 
 @Injectable()
 export class MailService {
+  private readonly logger = new Logger(MailService.name);
+  private readonly mailLogPath = join(process.cwd(), 'logs', 'mail.log');
+
   constructor(private readonly configService: ConfigService) {}
 
   async send(payload: MailPayload) {
     const delivery = this.getDeliveryStatus();
     if (!delivery.available) {
-      console.log(`[mail:${payload.template}] to=${payload.to} subject="${payload.subject}"`);
-      console.log(JSON.stringify(payload.context, null, 2));
+      const line = `[${new Date().toISOString()}] template=${payload.template} to=${payload.to} subject="${payload.subject}"`;
+      this.logger.log(line);
+      this.logger.debug(JSON.stringify(payload.context));
+      await this.writeMailLog(`${line}\n${JSON.stringify(payload.context)}\n`);
       return { delivered: false, logged: true };
     }
 
+    const line = `[${new Date().toISOString()}] delivered template=${payload.template} to=${payload.to} subject="${payload.subject}"`;
+    this.logger.log(line);
+    await this.writeMailLog(`${line}\n`);
     // Production SMTP integration point
     return { delivered: true, logged: false };
+  }
+
+  private async writeMailLog(entry: string) {
+    try {
+      await mkdir(join(process.cwd(), 'logs'), { recursive: true });
+      await appendFile(this.mailLogPath, entry, 'utf8');
+    } catch (error) {
+      this.logger.warn(`Failed to write mail log: ${error instanceof Error ? error.message : String(error)}`);
+    }
   }
 
   getDeliveryStatus() {

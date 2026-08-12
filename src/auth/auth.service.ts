@@ -1,6 +1,7 @@
 import {
   ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -169,38 +170,39 @@ export class AuthService {
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
-    const user = await this.userModel
-      .findOne({ email: dto.email.toLowerCase().trim(), isDeleted: false })
-      .exec();
+    const email = dto.email.toLowerCase().trim();
+    const user = await this.userModel.findOne({ email, isDeleted: false }).exec();
 
-    if (user) {
-      const rawToken = generateSecureToken();
-      const expiresAt = new Date(
-        Date.now() +
-          this.configService.get<number>('passwordReset.expiresInMinutes', 30) * 60 * 1000,
-      );
+    if (!user) {
+      throw new NotFoundException('No account found with this email address.');
+    }
 
-      await this.passwordResetModel.updateMany(
-        { userId: user._id, usedAt: null },
-        { usedAt: new Date() },
-      );
+    const rawToken = generateSecureToken();
+    const expiresAt = new Date(
+      Date.now() +
+        this.configService.get<number>('passwordReset.expiresInMinutes', 30) * 60 * 1000,
+    );
 
-      await this.passwordResetModel.create({
-        userId: user._id,
-        tokenHash: hashToken(rawToken),
-        expiresAt,
-      });
+    await this.passwordResetModel.updateMany(
+      { userId: user._id, usedAt: null },
+      { usedAt: new Date() },
+    );
 
-      const frontendUrl = this.configService.get<string>('passwordReset.frontendUrl');
-      const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
+    await this.passwordResetModel.create({
+      userId: user._id,
+      tokenHash: hashToken(rawToken),
+      expiresAt,
+    });
 
-      if (process.env.NODE_ENV !== 'production') {
-        console.log(`[password-reset] ${user.email}: ${resetUrl}`);
-      }
+    const frontendUrl = this.configService.get<string>('passwordReset.frontendUrl');
+    const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[password-reset] ${user.email}: ${resetUrl}`);
     }
 
     return {
-      message: 'If an account exists with this email address, a password reset link has been sent.',
+      message: 'A password reset link has been sent to your email address.',
     };
   }
 

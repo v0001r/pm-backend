@@ -1,34 +1,30 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import {
-  IsBoolean,
-  IsEmail,
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  MinLength,
-} from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
 import { AccountStatus } from '../../common/enums';
+import {
+  IsMobileField,
+  IsPersonNameField,
+  IsTitleField,
+  IsValidEmailField,
+} from '../../common/validators/field-validators';
 
 export class CreateContactDto {
   @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(2)
+  @IsPersonNameField()
   name: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsTitleField({ optional: true })
   jobTitle?: string;
 
   @ApiProperty()
-  @IsEmail()
+  @IsValidEmailField()
   email: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsMobileField({ optional: true })
   mobile?: string;
 
   @ApiPropertyOptional({ default: false })
@@ -45,23 +41,22 @@ export class CreateContactDto {
 export class UpdateContactDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
-  @MinLength(2)
+  @IsPersonNameField({ optional: true })
   name?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsTitleField({ optional: true })
   jobTitle?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsEmail()
+  @IsValidEmailField({ optional: true })
   email?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsMobileField({ optional: true })
   mobile?: string;
 
   @ApiPropertyOptional()

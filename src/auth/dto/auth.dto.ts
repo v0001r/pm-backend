@@ -1,9 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsNotEmpty, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsValidEmailField } from '../../common/validators/field-validators';
 
 export class LoginDto {
   @ApiProperty({ example: 'admin@helpdesk.io' })
-  @IsEmail()
+  @IsValidEmailField()
   email: string;
 
   @ApiProperty({ example: 'Password@123', minLength: 8 })
@@ -28,7 +29,7 @@ export class LogoutDto {
 
 export class ForgotPasswordDto {
   @ApiProperty({ example: 'user@company.com' })
-  @IsEmail()
+  @IsValidEmailField()
   email: string;
 }
 
