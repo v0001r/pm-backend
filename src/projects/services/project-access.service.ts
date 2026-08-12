@@ -47,8 +47,10 @@ export class ProjectAccessService {
     }
 
     if (user.role === Role.STAFF) {
-      const projectIds = await this.membersRepository.findProjectIdsByEmployee(user.id);
-      options.projectIds = projectIds.map((id) => id.toString());
+      if (!query.unscoped) {
+        const projectIds = await this.membersRepository.findProjectIdsByEmployee(user.id);
+        options.projectIds = projectIds.map((id) => id.toString());
+      }
       return options;
     }
 

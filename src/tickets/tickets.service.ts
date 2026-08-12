@@ -486,7 +486,9 @@ export class TicketsService {
     if (user.role === Role.CLIENT && user.customerId && project.customerId?.toString() !== user.customerId) {
       throw new ForbiddenException('You can only create tickets for your organization projects');
     }
-    await this.accessService.assertCanView(projectId, user, project.customerId?.toString());
+    if (user.role === Role.CLIENT) {
+      await this.accessService.assertCanView(projectId, user, project.customerId?.toString());
+    }
     return project;
   }
 
@@ -498,15 +500,15 @@ export class TicketsService {
   }
 
   private async assertCanAccessTicket(
-    ticket: Pick<Ticket, 'clientId' | 'projectId' | 'customerId' | 'assignedTo'>,
+    ticket: Pick<Ticket, 'clientId' | 'projectId' | 'customerId' | 'assignedTo' | 'createdBy'>,
     user: AuthUser,
   ) {
     if (user.role === Role.ADMIN) return;
 
     const clientId = resolveEntityId(ticket.clientId);
     const customerId = resolveEntityId(ticket.customerId);
-    const projectId = resolveEntityId(ticket.projectId);
     const assignedTo = resolveEntityId(ticket.assignedTo);
+    const createdBy = resolveEntityId(ticket.createdBy);
 
     if (user.role === Role.CLIENT) {
       if (user.customerId && customerId === user.customerId) return;
@@ -517,12 +519,7 @@ export class TicketsService {
     }
 
     if (user.role === Role.STAFF) {
-      if (assignedTo === user.id) return;
-      if (projectId) {
-        const isMember = await this.membersRepository.isActiveMember(projectId, user.id);
-        if (!isMember) throw new ForbiddenException('You do not have access to this ticket');
-        return;
-      }
+      if (assignedTo === user.id || createdBy === user.id) return;
       throw new ForbiddenException('You do not have access to this ticket');
     }
   }
@@ -533,12 +530,12 @@ export class TicketsService {
       if (user.customerId) return { customerId: new Types.ObjectId(user.customerId) };
       return { clientId: new Types.ObjectId(user.id) };
     }
-    const projectIds = await this.membersRepository.findProjectIdsByEmployee(user.id);
-    const orConditions: Record<string, unknown>[] = [{ assignedTo: new Types.ObjectId(user.id) }];
-    if (projectIds.length > 0) {
-      orConditions.push({ projectId: { $in: projectIds } });
-    }
-    return { $or: orConditions };
+    return {
+      $or: [
+        { assignedTo: new Types.ObjectId(user.id) },
+        { createdBy: new Types.ObjectId(user.id) },
+      ],
+    };
   }
 
   private async refreshProjectProgress(projectId: string) {

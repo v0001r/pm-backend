@@ -1,6 +1,7 @@
 import { ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
+  IsBoolean,
   IsDateString,
   IsEnum,
   IsInt,
@@ -65,4 +66,12 @@ export class QueryProjectsDto {
   @IsOptional()
   @IsEnum(['asc', 'desc'] as const)
   sortOrder?: SortOrder;
+
+  @ApiPropertyOptional({
+    description: 'When true, Admin and Staff see all projects (e.g. ticket creation). Listing stays scoped by default.',
+  })
+  @IsOptional()
+  @Transform(({ value }) => value === 'true' || value === true)
+  @IsBoolean()
+  unscoped?: boolean;
 }

@@ -1,7 +1,8 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
-import { Priority, TicketStatus } from '../common/enums';
+import { Priority, Role, TicketStatus } from '../common/enums';
+import type { AuthUser } from '../common/interfaces/auth-user.interface';
 import { Category, CategoryDocument } from '../categories/schemas/category.schema';
 import { Ticket, TicketDocument } from '../tickets/schemas/ticket.schema';
 import { serializeTicket } from '../tickets/utils/ticket.serializer';
@@ -42,8 +43,8 @@ export class DashboardService {
     @InjectModel(Category.name) private readonly categoryModel: Model<CategoryDocument>,
   ) {}
 
-  async getAdminDashboard(query: DashboardQueryDto = {}) {
-    const entityFilter = this.buildEntityFilter(query);
+  async getAdminDashboard(query: DashboardQueryDto = {}, user?: AuthUser) {
+    const entityFilter = this.buildEntityFilter(query, user);
     const range = this.resolveDateRange(query);
 
     const closedStatuses = [TicketStatus.RESOLVED, TicketStatus.CLOSED, TicketStatus.CANCELLED];
@@ -160,8 +161,17 @@ export class DashboardService {
     };
   }
 
-  private buildEntityFilter(query: DashboardQueryDto): Record<string, unknown> {
+  private buildEntityFilter(query: DashboardQueryDto, user?: AuthUser): Record<string, unknown> {
     const filter: Record<string, unknown> = { ...this.baseFilter };
+
+    if (user?.role === Role.STAFF) {
+      Object.assign(filter, {
+        $or: [
+          { assignedTo: new Types.ObjectId(user.id) },
+          { createdBy: new Types.ObjectId(user.id) },
+        ],
+      });
+    }
 
     if (query.customerId) {
       filter.customerId = new Types.ObjectId(query.customerId);

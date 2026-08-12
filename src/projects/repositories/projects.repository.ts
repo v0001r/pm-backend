@@ -247,11 +247,11 @@ export class ProjectsRepository {
       match.customerId = new Types.ObjectId(options.customerId);
     }
 
-    if (options.projectIds?.length) {
+    if (options.projectIds !== undefined) {
       match._id = { $in: options.projectIds.map((id) => new Types.ObjectId(id)) };
     }
 
-    if (options.customerIds?.length) {
+    if (options.customerIds !== undefined) {
       match.customerId = { $in: options.customerIds.map((id) => new Types.ObjectId(id)) };
     }
 
