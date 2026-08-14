@@ -42,8 +42,8 @@ export class ProjectsController {
   }
 
   @Post()
-  @Roles(Role.ADMIN)
-  @ApiOperation({ summary: 'Create a project (Admin only)' })
+  @Roles(Role.ADMIN, Role.STAFF)
+  @ApiOperation({ summary: 'Create a project (Admin or Staff)' })
   create(@Body() dto: CreateProjectDto, @CurrentUser() user: AuthUser) {
     return this.projectsService.create(dto, user);
   }

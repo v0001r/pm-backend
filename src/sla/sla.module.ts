@@ -5,6 +5,7 @@ import { TicketSlaCycle, TicketSlaCycleSchema } from './schemas/ticket-sla-cycle
 import { SlaEngineService } from './sla-engine.service';
 import { SlaRepository } from './sla.repository';
 import { SlaPoliciesController } from './sla-policies.controller';
+import { SlaSettingsService } from './sla-settings.service';
 
 @Module({
   imports: [
@@ -14,7 +15,7 @@ import { SlaPoliciesController } from './sla-policies.controller';
     ]),
   ],
   controllers: [SlaPoliciesController],
-  providers: [SlaRepository, SlaEngineService],
-  exports: [SlaRepository, SlaEngineService, MongooseModule],
+  providers: [SlaRepository, SlaEngineService, SlaSettingsService],
+  exports: [SlaRepository, SlaEngineService, SlaSettingsService, MongooseModule],
 })
 export class SlaModule {}

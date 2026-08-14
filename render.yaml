@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: pm-backend
+    runtime: node
+    plan: starter
+    buildCommand: npm ci --include=dev && npm run build && npm prune --omit=dev
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: NODE_ENV
+        value: production

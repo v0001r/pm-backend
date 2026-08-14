@@ -1,6 +1,7 @@
 import {
   ForbiddenException,
   Injectable,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -12,7 +13,7 @@ import { comparePassword, hashPassword } from '../common/helpers/password.helper
 import { generateSecureToken, hashToken } from '../common/helpers/token.helper';
 import { sanitizeUser } from '../common/helpers/user.helper';
 import { AccountStatus, Role } from '../common/enums';
-import { Customer, CustomerDocument } from '../customers/schemas/customer.schema';
+import { MailService } from '../mail/mail.service';
 import { StaffInvitationService } from '../users/services/staff-invitation.service';
 import {
   ChangePasswordDto,
@@ -37,7 +38,6 @@ interface TokenPayload {
 export class AuthService {
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
-    @InjectModel(Customer.name) private readonly customerModel: Model<CustomerDocument>,
     @InjectModel(RefreshToken.name)
     private readonly refreshTokenModel: Model<RefreshTokenDocument>,
     @InjectModel(PasswordResetToken.name)
@@ -45,6 +45,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly configService: ConfigService,
     private readonly staffInvitationService: StaffInvitationService,
+    private readonly mailService: MailService,
   ) {}
 
   async login(dto: LoginDto, req: Request) {
@@ -62,29 +63,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email address or password');
     }
 
-    if (user.status !== AccountStatus.ACTIVE) {
-      throw new ForbiddenException('This account is not active. Contact your administrator.');
-    }
-
-    if (user.loginEnabled === false) {
-      throw new ForbiddenException('Login is disabled for this account. Contact your administrator.');
-    }
-
-    if (user.role === Role.CLIENT && user.customerId) {
-      const customer = await this.customerModel.findById(user.customerId).exec();
-      if (!customer || customer.isDeleted || customer.status !== AccountStatus.ACTIVE) {
-        throw new ForbiddenException('Your organization account is not active. Contact your administrator.');
-      }
-    }
-
-    if (user.mustChangePassword) {
-      const tokens = await this.issueTokenPair(user, req);
-      return {
-        user: sanitizeUser(user),
-        mustChangePassword: true,
-        ...tokens,
-      };
-    }
+    this.assertUserCanLogin(user);
 
     user.lastLogin = new Date();
     await user.save();
@@ -92,6 +71,7 @@ export class AuthService {
     const tokens = await this.issueTokenPair(user, req);
     return {
       user: sanitizeUser(user),
+      ...(user.mustChangePassword ? { mustChangePassword: true } : {}),
       ...tokens,
     };
   }
@@ -123,9 +103,16 @@ export class AuthService {
       .findOne({ _id: payload.sub, isDeleted: false })
       .exec();
 
-    if (!user || user.status !== AccountStatus.ACTIVE) {
+    if (!user) {
       await this.revokeTokenFamily(payload.family);
       throw new UnauthorizedException('Account is no longer active');
+    }
+
+    try {
+      this.assertUserCanLogin(user);
+    } catch (error) {
+      await this.revokeTokenFamily(payload.family);
+      throw error;
     }
 
     stored.isRevoked = true;
@@ -169,38 +156,44 @@ export class AuthService {
   }
 
   async forgotPassword(dto: ForgotPasswordDto) {
-    const user = await this.userModel
-      .findOne({ email: dto.email.toLowerCase().trim(), isDeleted: false })
-      .exec();
+    const email = dto.email.toLowerCase().trim();
+    const user = await this.userModel.findOne({ email, isDeleted: false }).exec();
 
-    if (user) {
-      const rawToken = generateSecureToken();
-      const expiresAt = new Date(
-        Date.now() +
-          this.configService.get<number>('passwordReset.expiresInMinutes', 30) * 60 * 1000,
-      );
+    if (!user) {
+      throw new NotFoundException('No account found with this email address.');
+    }
 
-      await this.passwordResetModel.updateMany(
-        { userId: user._id, usedAt: null },
-        { usedAt: new Date() },
-      );
+    const rawToken = generateSecureToken();
+    const expiresAt = new Date(
+      Date.now() +
+        this.configService.get<number>('passwordReset.expiresInMinutes', 30) * 60 * 1000,
+    );
 
-      await this.passwordResetModel.create({
-        userId: user._id,
-        tokenHash: hashToken(rawToken),
-        expiresAt,
-      });
+    await this.passwordResetModel.updateMany(
+      { userId: user._id, usedAt: null },
+      { usedAt: new Date() },
+    );
 
-      const frontendUrl = this.configService.get<string>('passwordReset.frontendUrl');
-      const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
+    await this.passwordResetModel.create({
+      userId: user._id,
+      tokenHash: hashToken(rawToken),
+      expiresAt,
+    });
 
-      if (process.env.NODE_ENV !== 'production') {
-        console.log(`[password-reset] ${user.email}: ${resetUrl}`);
-      }
+    const frontendUrl = this.configService.get<string>('passwordReset.frontendUrl');
+    const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
+
+    await this.mailService.sendPasswordReset(user.email, {
+      name: user.name ?? user.firstName ?? user.email,
+      resetUrl,
+    });
+
+    if (process.env.NODE_ENV !== 'production') {
+      console.log(`[password-reset] ${user.email}: ${resetUrl}`);
     }
 
     return {
-      message: 'If an account exists with this email address, a password reset link has been sent.',
+      message: 'A password reset link has been sent to your email address.',
     };
   }
 
@@ -276,14 +269,22 @@ export class AuthService {
     return this.findActiveUserById(userId);
   }
 
+  private assertUserCanLogin(user: UserDocument) {
+    if (user.status !== AccountStatus.ACTIVE) {
+      throw new ForbiddenException('This account is not active. Contact your administrator.');
+    }
+
+    if (user.loginEnabled === false) {
+      throw new ForbiddenException('Login is disabled for this account. Contact your administrator.');
+    }
+  }
+
   private async findActiveUserById(userId: string) {
     const user = await this.userModel.findOne({ _id: userId, isDeleted: false }).exec();
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    if (user.status !== AccountStatus.ACTIVE) {
-      throw new ForbiddenException('Account is not active');
-    }
+    this.assertUserCanLogin(user);
     return user;
   }
 

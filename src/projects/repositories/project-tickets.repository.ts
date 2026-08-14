@@ -11,7 +11,10 @@ export class ProjectTicketsRepository {
   constructor(@InjectModel(Ticket.name) private readonly ticketModel: Model<TicketDocument>) {}
 
   countByProject(projectId: string) {
-    return this.ticketModel.countDocuments({ projectId: new Types.ObjectId(projectId) });
+    return this.ticketModel.countDocuments({
+      projectId: new Types.ObjectId(projectId),
+      isDeleted: false,
+    });
   }
 
   countOpenByProject(projectId: string) {

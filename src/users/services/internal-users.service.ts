@@ -1,11 +1,13 @@
 import {
   BadRequestException,
   ConflictException,
+  ForbiddenException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Types } from 'mongoose';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model, Types } from 'mongoose';
 import { AuditService } from '../../audit/audit.service';
 import { AuthUser } from '../../common/interfaces/auth-user.interface';
 import {
@@ -17,6 +19,7 @@ import {
 import { hashPassword } from '../../common/helpers/password.helper';
 import { SequencesRepository } from '../../sequences/sequences.repository';
 import { OrgRepository } from '../../org/org.repository';
+import { Ticket, TicketDocument } from '../../tickets/schemas/ticket.schema';
 import { CreateInternalUserDto, UpdateInternalUserDto } from '../dto/internal-user.dto';
 import { UserQueryOptions } from '../interfaces/user-query.interface';
 import { UsersRepository } from '../repositories/users.repository';
@@ -33,6 +36,7 @@ export class InternalUsersService {
     private readonly staffInvitationService: StaffInvitationService,
     private readonly auditService: AuditService,
     private readonly configService: ConfigService,
+    @InjectModel(Ticket.name) private readonly ticketModel: Model<TicketDocument>,
   ) {}
 
   async findPaginated(options: UserQueryOptions) {
@@ -60,18 +64,22 @@ export class InternalUsersService {
       throw new ConflictException('A user with this email already exists');
     }
 
-    const department = await this.orgRepository.findDepartmentById(dto.departmentId);
-    if (!department) {
+    const department = dto.departmentId
+      ? await this.orgRepository.findDepartmentById(dto.departmentId)
+      : null;
+    if (dto.departmentId && !department) {
       throw new BadRequestException('Department not found');
     }
 
-    const designation = await this.orgRepository.findDesignationById(dto.designationId);
-    if (!designation) {
+    const designation = dto.designationId
+      ? await this.orgRepository.findDesignationById(dto.designationId)
+      : null;
+    if (dto.designationId && !designation) {
       throw new BadRequestException('Designation not found');
     }
 
-    const team = await this.orgRepository.findTeamById(dto.teamId);
-    if (!team) {
+    const team = dto.teamId ? await this.orgRepository.findTeamById(dto.teamId) : null;
+    if (dto.teamId && !team) {
       throw new BadRequestException('Team not found');
     }
 
@@ -99,11 +107,11 @@ export class InternalUsersService {
       phone: dto.phone.trim(),
       address: dto.address?.trim() ?? '',
       gender: dto.gender,
-      department: department.name,
-      departmentId: department._id,
-      designation: designation.name,
-      designationId: designation._id,
-      teamId: team._id,
+      department: department?.name ?? '',
+      departmentId: department?._id ?? null,
+      designation: designation?.name ?? '',
+      designationId: designation?._id ?? null,
+      teamId: team?._id ?? null,
       reportingManagerId: dto.reportingManagerId ? new Types.ObjectId(dto.reportingManagerId) : null,
       dateOfJoining: dto.dateOfJoining ? new Date(dto.dateOfJoining) : null,
       role: dto.role,
@@ -121,7 +129,9 @@ export class InternalUsersService {
     });
 
     if (sendInvitation) {
-      await this.staffInvitationService.sendInvitation(user._id.toString(), actor);
+      await this.staffInvitationService.sendInvitation(user._id.toString(), actor, {
+        temporaryPassword: tempPassword,
+      });
     } else if (process.env.NODE_ENV !== 'production') {
       console.log(`[user-create] ${user.email} temp password: ${tempPassword}`);
     }
@@ -306,9 +316,21 @@ export class InternalUsersService {
   }
 
   async remove(id: string, actor: AuthUser) {
+    if (actor.role !== Role.ADMIN) {
+      throw new ForbiddenException('Only administrators can delete users');
+    }
+
     const user = await this.usersRepository.findInternalById(id);
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+
+    const assignedTicketCount = await this.ticketModel.countDocuments({
+      assignedTo: new Types.ObjectId(id),
+      isDeleted: false,
+    });
+    if (assignedTicketCount > 0) {
+      throw new BadRequestException('Cannot delete a user with assigned tickets');
     }
 
     const updated = await this.usersRepository.softDeleteById(id);

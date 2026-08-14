@@ -69,6 +69,9 @@ export class AuthController {
   @Public()
   @Post('forgot-password')
   @ApiOperation({ summary: 'Request a password reset link' })
+  @ApiResponse({ status: 200, description: 'Password reset link sent' })
+  @ApiResponse({ status: 400, description: 'Invalid email address' })
+  @ApiResponse({ status: 404, description: 'No account found with this email address' })
   forgotPassword(@Body() dto: ForgotPasswordDto) {
     return this.authService.forgotPassword(dto);
   }

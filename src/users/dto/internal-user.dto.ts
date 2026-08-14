@@ -3,37 +3,35 @@ import { Type } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
-  IsEmail,
   IsEnum,
   IsMongoId,
-  IsNotEmpty,
   IsOptional,
   IsString,
   MinLength,
 } from 'class-validator';
 import { AccountStatus, Gender, InvitationStatus, Role } from '../../common/enums';
 import type { SortOrder } from '../../common/interfaces/pagination.interface';
+import {
+  IsMobileField,
+  IsPersonNameField,
+  IsValidEmailField,
+} from '../../common/validators/field-validators';
 
 export class CreateInternalUserDto {
   @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(2)
+  @IsPersonNameField({ field: 'First name' })
   firstName: string;
 
   @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(2)
+  @IsPersonNameField({ field: 'Last name' })
   lastName: string;
 
   @ApiProperty()
-  @IsEmail()
+  @IsValidEmailField()
   email: string;
 
   @ApiProperty()
-  @IsString()
-  @IsNotEmpty()
+  @IsMobileField()
   phone: string;
 
   @ApiPropertyOptional()
@@ -46,22 +44,25 @@ export class CreateInternalUserDto {
   @IsEnum(Gender)
   gender?: Gender;
 
-  @ApiPropertyOptional({ example: 'EMP-000001' })
+  @ApiPropertyOptional({ example: 'EMP-001' })
   @IsOptional()
   @IsString()
   employeeId?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsMongoId()
-  departmentId: string;
+  departmentId?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsMongoId()
-  designationId: string;
+  designationId?: string;
 
-  @ApiProperty()
+  @ApiPropertyOptional()
+  @IsOptional()
   @IsMongoId()
-  teamId: string;
+  teamId?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -97,24 +98,22 @@ export class CreateInternalUserDto {
 export class UpdateInternalUserDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
-  @MinLength(2)
+  @IsPersonNameField({ optional: true, field: 'First name' })
   firstName?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
-  @MinLength(2)
+  @IsPersonNameField({ optional: true, field: 'Last name' })
   lastName?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsEmail()
+  @IsValidEmailField({ optional: true })
   email?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsMobileField({ optional: true })
   phone?: string;
 
   @ApiPropertyOptional()
@@ -183,7 +182,7 @@ export class UpdateUserLoginDto {
 export class UpdateOwnProfileDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsMobileField({ optional: true })
   phone?: string;
 
   @ApiPropertyOptional()

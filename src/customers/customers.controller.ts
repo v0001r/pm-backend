@@ -49,7 +49,7 @@ export class CustomersController {
   ) {}
 
   @Post()
-  @Roles(Role.ADMIN)
+  @Roles(Role.ADMIN, Role.STAFF)
   @ApiOperation({ summary: 'Create a customer with primary contact' })
   create(@Body() dto: CreateCustomerDto, @CurrentUser() user: AuthUser) {
     return this.customersService.create(dto, user);
@@ -99,7 +99,7 @@ export class CustomersController {
   }
 
   @Post(':id/contacts')
-  @Roles(Role.ADMIN)
+  @Roles(Role.ADMIN, Role.STAFF)
   @ApiOperation({ summary: 'Create a customer contact' })
   createContact(
     @Param('id') id: string,
@@ -117,7 +117,7 @@ export class CustomersController {
   }
 
   @Patch(':id/contacts/:contactId')
-  @Roles(Role.ADMIN)
+  @Roles(Role.ADMIN, Role.STAFF)
   @ApiOperation({ summary: 'Update a contact' })
   updateContact(
     @Param('id') id: string,
@@ -196,7 +196,7 @@ export class CustomersController {
   }
 
   @Patch(':id')
-  @Roles(Role.ADMIN)
+  @Roles(Role.ADMIN, Role.STAFF)
   @ApiOperation({ summary: 'Update customer information' })
   update(
     @Param('id') id: string,

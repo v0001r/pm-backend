@@ -8,6 +8,12 @@ export function assertCustomerAdmin(user: AuthUser) {
   }
 }
 
+export function assertCustomerWriter(user: AuthUser) {
+  if (user.role !== Role.ADMIN && user.role !== Role.STAFF) {
+    throw new ForbiddenException('You do not have permission to perform this action');
+  }
+}
+
 export function assertCustomerReader(user: AuthUser) {
   if (user.role !== Role.ADMIN && user.role !== Role.STAFF) {
     throw new ForbiddenException('You do not have permission to view customers');

@@ -136,6 +136,7 @@ export class TicketsRepository {
       if (options.lastActivityTo) range.$lte = new Date(options.lastActivityTo);
       filter.lastActivityAt = range;
     }
+    if (options.tag) filter.tags = options.tag;
     return filter;
   }
 }

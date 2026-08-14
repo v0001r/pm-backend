@@ -19,6 +19,7 @@ export interface TicketQueryOptions {
   createdTo?: string;
   lastActivityFrom?: string;
   lastActivityTo?: string;
+  tag?: string;
   sortBy?: string;
   sortOrder?: SortOrder;
 }

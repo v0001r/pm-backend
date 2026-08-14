@@ -1,23 +1,27 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { IsEmail, IsEnum, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
+import { IsEnum, IsNumber, IsOptional, IsString, MinLength } from 'class-validator';
 import { AccountStatus, Role } from '../../common/enums';
+import {
+  IsMobileField,
+  IsPersonNameField,
+  IsValidEmailField,
+} from '../../common/validators/field-validators';
 
 export class CreateUserDto {
   @ApiProperty({ example: 'Jane Doe' })
-  @IsString()
-  @MinLength(1)
+  @IsPersonNameField()
   name: string;
 
   @IsOptional()
-  @IsString()
+  @IsPersonNameField({ optional: true, field: 'First name' })
   firstName?: string;
 
   @IsOptional()
-  @IsString()
+  @IsPersonNameField({ optional: true, field: 'Last name' })
   lastName?: string;
 
   @ApiProperty({ example: 'jane@company.com' })
-  @IsEmail()
+  @IsValidEmailField()
   email: string;
 
   @IsOptional()
@@ -34,7 +38,7 @@ export class CreateUserDto {
   status?: AccountStatus;
 
   @IsOptional()
-  @IsString()
+  @IsMobileField({ optional: true })
   phone?: string;
 
   @IsOptional()
@@ -64,20 +68,19 @@ export class CreateUserDto {
 
 export class UpdateUserDto {
   @IsOptional()
-  @IsString()
-  @MinLength(1)
+  @IsPersonNameField({ optional: true })
   name?: string;
 
   @IsOptional()
-  @IsString()
+  @IsPersonNameField({ optional: true, field: 'First name' })
   firstName?: string;
 
   @IsOptional()
-  @IsString()
+  @IsPersonNameField({ optional: true, field: 'Last name' })
   lastName?: string;
 
   @IsOptional()
-  @IsEmail()
+  @IsValidEmailField({ optional: true })
   email?: string;
 
   @IsOptional()
@@ -89,7 +92,7 @@ export class UpdateUserDto {
   status?: AccountStatus;
 
   @IsOptional()
-  @IsString()
+  @IsMobileField({ optional: true })
   phone?: string;
 
   @IsOptional()

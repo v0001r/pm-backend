@@ -2,7 +2,6 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
-  IsEmail,
   IsEnum,
   IsNotEmpty,
   IsOptional,
@@ -12,44 +11,47 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { AccountStatus } from '../../common/enums';
+import {
+  IsMobileField,
+  IsPersonNameField,
+  IsTitleField,
+  IsValidEmailField,
+} from '../../common/validators/field-validators';
 
 export class PrimaryContactDto {
   @ApiProperty({ example: 'Brooklyn Zoe' })
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(2)
+  @IsPersonNameField()
   name: string;
 
   @ApiPropertyOptional({ example: 'IT Manager' })
   @IsOptional()
-  @IsString()
+  @IsTitleField({ optional: true })
   jobTitle?: string;
 
   @ApiProperty({ example: 'client@acme.com' })
-  @IsEmail()
+  @IsValidEmailField()
   email: string;
 
-  @ApiPropertyOptional({ example: '+1 212 771 0192' })
-  @IsOptional()
-  @IsString()
-  mobile?: string;
+  @ApiProperty({ example: '9876543210' })
+  @IsMobileField()
+  mobile: string;
 }
 
 export class CreateCustomerDto {
   @ApiProperty({ example: 'Acme Industries' })
   @IsString()
   @IsNotEmpty()
-  @MinLength(2)
+  @MinLength(1)
   companyName: string;
 
   @ApiPropertyOptional({ example: 'contact@acme.com' })
   @IsOptional()
-  @IsEmail()
+  @IsValidEmailField({ optional: true })
   email?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsMobileField({ optional: true })
   phone?: string;
 
   @ApiPropertyOptional()
@@ -102,17 +104,17 @@ export class UpdateCustomerDto {
   @ApiPropertyOptional()
   @IsOptional()
   @IsString()
-  @MinLength(2)
+  @MinLength(1)
   companyName?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsEmail()
+  @IsValidEmailField({ optional: true })
   email?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsString()
+  @IsMobileField({ optional: true })
   phone?: string;
 
   @ApiPropertyOptional()

@@ -9,18 +9,21 @@ import {
   IsOptional,
   IsString,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { Priority, TicketStatus } from '../../common/enums';
+import { UploadedFileRefDto } from '../../common/dto/uploaded-file-ref.dto';
+import { IsSubjectField } from '../../common/validators/field-validators';
 
 export class CreateTicketDto {
-  @ApiPropertyOptional({ example: 'TKT-000001' })
+  @ApiPropertyOptional({ example: 'TKT-001' })
   @IsOptional()
   @IsString()
   number?: string;
 
   @ApiProperty({ example: 'Login page not loading' })
-  @IsString()
-  @MinLength(1)
+  @IsSubjectField()
   subject: string;
 
   @ApiProperty()
@@ -28,9 +31,10 @@ export class CreateTicketDto {
   @MinLength(1)
   description: string;
 
-  @ApiProperty({ description: 'Requester user ID' })
+  @ApiPropertyOptional({ description: 'Requester user ID (defaults to the signed-in user for staff/admin)' })
+  @IsOptional()
   @IsMongoId()
-  clientId: string;
+  clientId?: string;
 
   @ApiProperty({ description: 'MongoDB project ID (required)' })
   @IsMongoId()
@@ -72,12 +76,17 @@ export class CreateTicketDto {
   @IsOptional()
   @IsDateString()
   dueAt?: string;
+
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => UploadedFileRefDto)
+  attachments?: UploadedFileRefDto[];
 }
 
 export class UpdateTicketDto {
   @IsOptional()
-  @IsString()
-  @MinLength(1)
+  @IsSubjectField({ optional: true })
   subject?: string;
 
   @IsOptional()
@@ -211,6 +220,10 @@ export class QueryTicketsDto {
   @IsOptional()
   @IsDateString()
   createdTo?: string;
+
+  @IsOptional()
+  @IsString()
+  tag?: string;
 
   @IsOptional()
   @IsString()

@@ -21,6 +21,10 @@ import { ProjectsModule } from './projects/projects.module';
 import { TicketsModule } from './tickets/tickets.module';
 import { OrgModule } from './org/org.module';
 import { UsersModule } from './users/users.module';
+import { DashboardModule } from './dashboard/dashboard.module';
+import { ReportsModule } from './reports/reports.module';
+import { SettingsModule } from './settings/settings.module';
+import { UploadsModule } from './uploads/uploads.module';
 
 @Module({
   imports: [
@@ -43,6 +47,10 @@ import { UsersModule } from './users/users.module';
       inject: [ConfigService],
       useFactory: (configService: ConfigService) => ({
         uri: configService.getOrThrow<string>('mongodbUri'),
+        // Fail fast on Render instead of hanging until the port-scan timeout.
+        serverSelectionTimeoutMS: 10_000,
+        connectTimeoutMS: 10_000,
+        socketTimeoutMS: 45_000,
       }),
     }),
     AuthModule,
@@ -58,6 +66,10 @@ import { UsersModule } from './users/users.module';
     SlaModule,
     NotificationsModule,
     PortalModule,
+    DashboardModule,
+    ReportsModule,
+    SettingsModule,
+    UploadsModule,
   ],
   providers: [
     { provide: APP_FILTER, useClass: GlobalExceptionFilter },

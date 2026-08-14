@@ -130,6 +130,12 @@ export const EMPLOYEE_ID_SEQUENCE_KEY = 'employee';
 export const TICKET_ID_PREFIX = 'TKT';
 export const TICKET_ID_SEQUENCE_KEY = 'ticket';
 
+export const SEQUENCE_ID_PAD_LENGTH = 3;
+
+export function formatSequenceId(prefix: string, value: number) {
+  return `${prefix}-${String(value).padStart(SEQUENCE_ID_PAD_LENGTH, '0')}`;
+}
+
 export enum Gender {
   MALE = 'Male',
   FEMALE = 'Female',

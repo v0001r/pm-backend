@@ -15,6 +15,7 @@ import {
   Role,
 } from '../../common/enums';
 import { SequencesRepository } from '../../sequences/sequences.repository';
+import { Ticket, TicketDocument } from '../../tickets/schemas/ticket.schema';
 import { User, UserDocument } from '../../users/schemas/user.schema';
 import {
   CreateCustomerDto,
@@ -23,10 +24,11 @@ import {
 } from '../dto/customer.dto';
 import { QueryCustomersDto } from '../dto/query-customers.dto';
 import { CustomerActivitiesRepository } from '../repositories/customer-activities.repository';
+import { CustomerStatsRepository } from '../repositories/customer-stats.repository';
 import { ContactsRepository } from '../repositories/contacts.repository';
 import { CustomersRepository } from '../repositories/customers.repository';
 import { CustomerInvitationService } from './customer-invitation.service';
-import { assertCustomerAdmin, assertCustomerReader } from '../utils/customer-access.util';
+import { assertCustomerAdmin, assertCustomerReader, assertCustomerWriter } from '../utils/customer-access.util';
 import { serializeCustomer } from '../utils/customer.serializer';
 
 @Injectable()
@@ -38,11 +40,13 @@ export class CustomersService {
     private readonly sequencesRepository: SequencesRepository,
     private readonly invitationService: CustomerInvitationService,
     private readonly auditService: AuditService,
+    private readonly statsRepository: CustomerStatsRepository,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    @InjectModel(Ticket.name) private readonly ticketModel: Model<TicketDocument>,
   ) {}
 
   async create(dto: CreateCustomerDto, actor: AuthUser) {
-    assertCustomerAdmin(actor);
+    assertCustomerWriter(actor);
     await this.validateCreate(dto);
 
     const humanId = await this.sequencesRepository.getNextCustomerId();
@@ -163,7 +167,7 @@ export class CustomersService {
   }
 
   async update(id: string, dto: UpdateCustomerDto, actor: AuthUser) {
-    assertCustomerAdmin(actor);
+    assertCustomerWriter(actor);
     const existing = await this.customersRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Customer not found');
@@ -282,6 +286,21 @@ export class CustomersService {
     const existing = await this.customersRepository.findById(id);
     if (!existing) {
       throw new NotFoundException('Customer not found');
+    }
+
+    const [projectCount, ticketCount] = await Promise.all([
+      this.statsRepository.countProjects(id),
+      this.ticketModel.countDocuments({
+        customerId: new Types.ObjectId(id),
+        isDeleted: false,
+      }),
+    ]);
+
+    if (projectCount > 0) {
+      throw new BadRequestException('Cannot delete a customer that has projects');
+    }
+    if (ticketCount > 0) {
+      throw new BadRequestException('Cannot delete a customer that has tickets');
     }
 
     const deleted = await this.customersRepository.softDeleteById(id);
