@@ -1,21 +1,14 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import {
-  IsBoolean,
-  IsEnum,
-  IsNotEmpty,
-  IsOptional,
-  IsString,
-  IsUrl,
-  MinLength,
-  ValidateNested,
-} from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, IsString, ValidateNested } from 'class-validator';
 import { AccountStatus } from '../../common/enums';
 import {
-  IsMobileField,
+  IsCompanyNameField,
+  IsCustomerEmailField,
+  IsInternationalPhoneField,
   IsPersonNameField,
   IsTitleField,
-  IsValidEmailField,
+  IsWebsiteField,
 } from '../../common/validators/field-validators';
 
 export class PrimaryContactDto {
@@ -29,29 +22,26 @@ export class PrimaryContactDto {
   jobTitle?: string;
 
   @ApiProperty({ example: 'client@acme.com' })
-  @IsValidEmailField()
+  @IsCustomerEmailField()
   email: string;
 
-  @ApiProperty({ example: '9876543210' })
-  @IsMobileField()
-  mobile: string;
+  @ApiPropertyOptional({ example: '+14155552671' })
+  @IsOptional()
+  @IsInternationalPhoneField({ optional: true })
+  mobile?: string;
 }
 
 export class CreateCustomerDto {
   @ApiProperty({ example: 'Acme Industries' })
-  @IsString()
-  @IsNotEmpty()
-  @MinLength(1)
+  @IsCompanyNameField()
   companyName: string;
 
   @ApiPropertyOptional({ example: 'contact@acme.com' })
-  @IsOptional()
-  @IsValidEmailField({ optional: true })
+  @IsCustomerEmailField({ optional: true })
   email?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsMobileField({ optional: true })
+  @ApiPropertyOptional({ example: '+14155552671' })
+  @IsInternationalPhoneField({ optional: true })
   phone?: string;
 
   @ApiPropertyOptional()
@@ -80,8 +70,7 @@ export class CreateCustomerDto {
   country?: string;
 
   @ApiPropertyOptional({ example: 'https://acme.example.com' })
-  @IsOptional()
-  @IsUrl({ require_protocol: true }, { message: 'Website must be a valid URL' })
+  @IsWebsiteField({ optional: true })
   website?: string;
 
   @ApiProperty({ type: PrimaryContactDto })
@@ -102,19 +91,15 @@ export class CreateCustomerDto {
 
 export class UpdateCustomerDto {
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
+  @IsCompanyNameField({ optional: true })
   companyName?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsValidEmailField({ optional: true })
+  @IsCustomerEmailField({ optional: true })
   email?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsMobileField({ optional: true })
+  @IsInternationalPhoneField({ optional: true })
   phone?: string;
 
   @ApiPropertyOptional()
@@ -143,8 +128,7 @@ export class UpdateCustomerDto {
   country?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsUrl({ require_protocol: true }, { message: 'Website must be a valid URL' })
+  @IsWebsiteField({ optional: true })
   website?: string;
 
   @ApiPropertyOptional()

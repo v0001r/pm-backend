@@ -5,6 +5,7 @@ import { Project, ProjectSchema } from '../projects/schemas/project.schema';
 import { Ticket, TicketSchema } from '../tickets/schemas/ticket.schema';
 import { User, UserSchema } from '../users/schemas/user.schema';
 import { SequencesModule } from '../sequences/sequences.module';
+import { UsersModule } from '../users/users.module';
 import { CustomersController } from './customers.controller';
 import { CustomerActivitiesRepository } from './repositories/customer-activities.repository';
 import { CustomerStatsRepository } from './repositories/customer-stats.repository';
@@ -27,6 +28,7 @@ import { CustomersService } from './services/customers.service';
   imports: [
     SequencesModule,
     AuditModule,
+    UsersModule,
     MongooseModule.forFeature([
       { name: Customer.name, schema: CustomerSchema },
       { name: Contact.name, schema: ContactSchema },

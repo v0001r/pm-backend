@@ -17,6 +17,7 @@ import {
 import { SequencesRepository } from '../../sequences/sequences.repository';
 import { Ticket, TicketDocument } from '../../tickets/schemas/ticket.schema';
 import { User, UserDocument } from '../../users/schemas/user.schema';
+import { UsersRepository } from '../../users/repositories/users.repository';
 import {
   CreateCustomerDto,
   UpdateCustomerDto,
@@ -30,6 +31,7 @@ import { CustomersRepository } from '../repositories/customers.repository';
 import { CustomerInvitationService } from './customer-invitation.service';
 import { assertCustomerAdmin, assertCustomerReader, assertCustomerWriter } from '../utils/customer-access.util';
 import { serializeCustomer } from '../utils/customer.serializer';
+import { assertCustomerMobileAvailable } from '../utils/mobile-uniqueness.util';
 
 @Injectable()
 export class CustomersService {
@@ -41,6 +43,7 @@ export class CustomersService {
     private readonly invitationService: CustomerInvitationService,
     private readonly auditService: AuditService,
     private readonly statsRepository: CustomerStatsRepository,
+    private readonly usersRepository: UsersRepository,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Ticket.name) private readonly ticketModel: Model<TicketDocument>,
   ) {}
@@ -389,6 +392,12 @@ export class CustomersService {
     if (contactEmail) {
       throw new ConflictException('A contact with this email already exists');
     }
+
+    await assertCustomerMobileAvailable(
+      dto.primaryContact.mobile,
+      this.contactsRepository,
+      this.usersRepository,
+    );
 
     const user = await this.userModel
       .findOne({ email: dto.primaryContact.email.toLowerCase().trim(), isDeleted: false })

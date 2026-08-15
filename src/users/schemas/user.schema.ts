@@ -6,8 +6,8 @@ export type UserDocument = HydratedDocument<User>;
 
 @Schema({ timestamps: true, collection: 'users' })
 export class User {
-  @Prop({ trim: true })
-  employeeId?: string;
+  @Prop({ type: String, trim: true, default: null })
+  employeeId?: string | null;
 
   @Prop({ required: true, trim: true })
   name: string;
@@ -27,8 +27,8 @@ export class User {
   @Prop({ default: '' })
   address: string;
 
-  @Prop({ enum: Gender })
-  gender?: Gender;
+  @Prop({ type: String, enum: Gender, default: null })
+  gender?: Gender | null;
 
   @Prop({ required: true, select: false })
   password: string;

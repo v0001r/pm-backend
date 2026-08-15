@@ -12,6 +12,7 @@ import { AuditService } from '../../audit/audit.service';
 import { AuthUser } from '../../common/interfaces/auth-user.interface';
 import {
   AccountStatus,
+  Gender,
   InvitationStatus,
   Role,
   UserActivityAction,
@@ -94,7 +95,9 @@ export class InternalUsersService {
 
     const roleDefinition = await this.orgRepository.findRoleByCode(dto.role);
     const fullName = buildFullName(dto.firstName, dto.lastName);
-    const sendInvitation = dto.sendInvitation !== false;
+    const status = dto.status ?? AccountStatus.ACTIVE;
+    const wantsInvitation = dto.sendInvitation !== false;
+    const shouldSendInvitation = wantsInvitation && status === AccountStatus.ACTIVE;
     const tempPassword = dto.temporaryPassword ?? this.generateTemporaryPassword();
     const passwordHash = await hashPassword(tempPassword);
 
@@ -116,19 +119,19 @@ export class InternalUsersService {
       dateOfJoining: dto.dateOfJoining ? new Date(dto.dateOfJoining) : null,
       role: dto.role,
       roleId: roleDefinition?._id ?? null,
-      status: dto.status ?? AccountStatus.ACTIVE,
-      invitationStatus: sendInvitation ? InvitationStatus.PENDING : InvitationStatus.NOT_SENT,
+      status,
+      invitationStatus: shouldSendInvitation ? InvitationStatus.PENDING : InvitationStatus.NOT_SENT,
       loginEnabled: true,
       firstLoginCompleted: false,
       password: passwordHash,
       mustChangePassword: true,
-      invitedAt: sendInvitation ? new Date() : null,
-      invitedBy: sendInvitation ? new Types.ObjectId(actor.id) : null,
+      invitedAt: shouldSendInvitation ? new Date() : null,
+      invitedBy: shouldSendInvitation ? new Types.ObjectId(actor.id) : null,
       createdBy: new Types.ObjectId(actor.id),
       updatedBy: new Types.ObjectId(actor.id),
     });
 
-    if (sendInvitation) {
+    if (shouldSendInvitation) {
       await this.staffInvitationService.sendInvitation(user._id.toString(), actor, {
         temporaryPassword: tempPassword,
       });
@@ -146,7 +149,15 @@ export class InternalUsersService {
       newValue: { employeeId, email: user.email, role: user.role },
     });
 
-    return this.enrichUser(user);
+    const enriched = await this.enrichUser(user);
+    if (wantsInvitation && !shouldSendInvitation) {
+      return {
+        ...enriched,
+        invitationNotice: 'Invitations are not sent to inactive or suspended users.',
+      };
+    }
+
+    return enriched;
   }
 
   async update(id: string, dto: UpdateInternalUserDto, actor: AuthUser) {
@@ -155,23 +166,28 @@ export class InternalUsersService {
       throw new NotFoundException('User not found');
     }
 
-    if (dto.email && dto.email.toLowerCase() !== existing.email) {
-      if (await this.usersRepository.existsByEmail(dto.email, id)) {
-        throw new ConflictException('A user with this email already exists');
+    if (dto.email !== undefined) {
+      const normalizedEmail = this.normalizeEmail(dto.email);
+      if (normalizedEmail !== this.normalizeEmail(existing.email)) {
+        if (await this.usersRepository.existsByEmail(normalizedEmail, id)) {
+          throw new ConflictException('A user with this email already exists');
+        }
       }
     }
 
-    if (dto.employeeId && dto.employeeId !== existing.employeeId) {
-      if (await this.usersRepository.existsByEmployeeId(dto.employeeId, id)) {
+    const nextEmployeeId = this.resolveOptionalEmployeeId(dto.employeeId);
+    if (nextEmployeeId && nextEmployeeId !== existing.employeeId) {
+      if (await this.usersRepository.existsByEmployeeId(nextEmployeeId, id)) {
         throw new ConflictException('Employee ID already exists');
       }
     }
 
-    if (dto.reportingManagerId) {
-      if (dto.reportingManagerId === id) {
+    const nextReportingManagerId = this.resolveOptionalObjectId(dto.reportingManagerId);
+    if (nextReportingManagerId) {
+      if (nextReportingManagerId.toString() === id) {
         throw new BadRequestException('Reporting manager cannot be self');
       }
-      await this.validateReportingManager(dto.reportingManagerId);
+      await this.validateReportingManager(nextReportingManagerId.toString());
     }
 
     if (dto.role) {
@@ -207,6 +223,9 @@ export class InternalUsersService {
     const firstName = dto.firstName?.trim() ?? existing.firstName;
     const lastName = dto.lastName?.trim() ?? existing.lastName;
     const roleDefinition = dto.role ? await this.orgRepository.findRoleByCode(dto.role) : null;
+    const address = this.resolveOptionalAddress(dto.address);
+    const gender = this.resolveOptionalGender(dto.gender);
+    const dateOfJoining = this.resolveOptionalDate(dto.dateOfJoining);
 
     const updated = await this.usersRepository.updateById(id, {
       ...(dto.firstName !== undefined && { firstName: dto.firstName.trim() }),
@@ -214,11 +233,11 @@ export class InternalUsersService {
       ...(dto.firstName !== undefined || dto.lastName !== undefined
         ? { name: buildFullName(firstName, lastName, existing.name) }
         : {}),
-      ...(dto.email && { email: dto.email.toLowerCase().trim() }),
+      ...(dto.email !== undefined && { email: this.normalizeEmail(dto.email) }),
       ...(dto.phone !== undefined && { phone: dto.phone.trim() }),
-      ...(dto.address !== undefined && { address: dto.address.trim() }),
-      ...(dto.gender !== undefined && { gender: dto.gender }),
-      ...(dto.employeeId !== undefined && { employeeId: dto.employeeId.trim() }),
+      ...(address !== undefined && { address }),
+      ...(gender !== undefined && { gender }),
+      ...(nextEmployeeId !== undefined && { employeeId: nextEmployeeId }),
       ...(dto.departmentId && {
         departmentId: new Types.ObjectId(dto.departmentId),
         department: departmentName,
@@ -228,16 +247,10 @@ export class InternalUsersService {
         designation: designationName,
       }),
       ...(dto.teamId && { teamId: new Types.ObjectId(dto.teamId) }),
-      ...(dto.reportingManagerId !== undefined && {
-        reportingManagerId: dto.reportingManagerId
-          ? new Types.ObjectId(dto.reportingManagerId)
-          : null,
-      }),
-      ...(dto.dateOfJoining !== undefined && {
-        dateOfJoining: dto.dateOfJoining ? new Date(dto.dateOfJoining) : null,
-      }),
+      ...(nextReportingManagerId !== undefined && { reportingManagerId: nextReportingManagerId }),
+      ...(dateOfJoining !== undefined && { dateOfJoining }),
       ...(dto.role && { role: dto.role, roleId: roleDefinition?._id ?? null }),
-      ...(dto.status && { status: dto.status }),
+      ...(dto.status !== undefined && { status: dto.status }),
       updatedBy: new Types.ObjectId(actor.id),
     });
 
@@ -413,5 +426,61 @@ export class InternalUsersService {
 
   private generateTemporaryPassword() {
     return `Tmp@${Math.random().toString(36).slice(2, 10)}!`;
+  }
+
+  private normalizeEmail(email: string) {
+    return email.toLowerCase().trim();
+  }
+
+  private resolveOptionalAddress(value: string | null | undefined): string | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    if (value === null) {
+      return '';
+    }
+    return value.trim();
+  }
+
+  private resolveOptionalEmployeeId(value: string | null | undefined): string | null | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    if (value === null) {
+      return null;
+    }
+    const trimmed = value.trim();
+    return trimmed === '' ? null : trimmed;
+  }
+
+  private resolveOptionalGender(value: Gender | null | undefined): Gender | null | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    return value ?? null;
+  }
+
+  private resolveOptionalDate(value: string | null | undefined): Date | null | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    if (value === null) {
+      return null;
+    }
+    const trimmed = value.trim();
+    return trimmed === '' ? null : new Date(trimmed);
+  }
+
+  private resolveOptionalObjectId(
+    value: string | null | undefined,
+  ): Types.ObjectId | null | undefined {
+    if (value === undefined) {
+      return undefined;
+    }
+    if (value === null) {
+      return null;
+    }
+    const trimmed = value.trim();
+    return trimmed === '' ? null : new Types.ObjectId(trimmed);
   }
 }

@@ -7,6 +7,7 @@ import {
   PaginatedResult,
 } from '../../common/interfaces/pagination.interface';
 import { AccountStatus, InvitationStatus, Role } from '../../common/enums';
+import { normalizePhoneDigits } from '../../common/constants/field-limits';
 import { UserQueryOptions } from '../interfaces/user-query.interface';
 import { User, UserDocument } from '../schemas/user.schema';
 
@@ -94,6 +95,22 @@ export class UsersRepository {
       filter._id = { $ne: new Types.ObjectId(excludeId) };
     }
     return this.userModel.exists(filter).exec();
+  }
+
+  async findInternalByPhone(phone: string) {
+    const normalizedPhone = normalizePhoneDigits(phone);
+    if (!normalizedPhone) {
+      return null;
+    }
+
+    const users = await this.userModel
+      .find({ isDeleted: false, role: { $in: INTERNAL_ROLES } })
+      .select('phone')
+      .exec();
+
+    return (
+      users.find((user) => normalizePhoneDigits(user.phone) === normalizedPhone) ?? null
+    );
   }
 
   private buildListFilter(options: UserQueryOptions) {

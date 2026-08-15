@@ -10,6 +10,16 @@ export const FIELD_LIMITS = {
   MOBILE_REGEX: /^[6-9]\d{9}$/,
 } as const;
 
+export const WHITESPACE_VALIDATION_MESSAGE =
+  'Please enter a valid value. Empty or consecutive spaces are not allowed.';
+
+export const CUSTOMER_EMAIL_VALIDATION_MESSAGE = 'Please enter a valid email address.';
+
+export const WEBSITE_VALIDATION_MESSAGE = 'Please enter a valid website URL.';
+
+export const GLUED_EMAIL_TLD_PATTERN =
+  /^(com|net|org|edu|gov|info|co|io|in|uk|us|au|de|fr|me|tv|biz)([a-z]{2,})$/i;
+
 export function normalizeEmail(value: unknown): string | unknown {
   return typeof value === 'string' ? value.trim().toLowerCase() : value;
 }
@@ -21,4 +31,11 @@ export function normalizeMobile(value: unknown): string | unknown {
     return digits.slice(2);
   }
   return digits;
+}
+
+export function normalizePhoneDigits(value: unknown): string {
+  if (typeof value !== 'string') {
+    return '';
+  }
+  return value.replace(/\D/g, '');
 }

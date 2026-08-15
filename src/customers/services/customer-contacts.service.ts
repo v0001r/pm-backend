@@ -8,7 +8,9 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
 import { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { AccountStatus, CustomerActivityAction } from '../../common/enums';
+import { normalizePhoneDigits } from '../../common/constants/field-limits';
 import { User, UserDocument } from '../../users/schemas/user.schema';
+import { UsersRepository } from '../../users/repositories/users.repository';
 import { CreateContactDto, UpdateContactDto } from '../dto/contact.dto';
 import { CustomerActivitiesRepository } from '../repositories/customer-activities.repository';
 import { ContactsRepository } from '../repositories/contacts.repository';
@@ -16,6 +18,7 @@ import { CustomersRepository } from '../repositories/customers.repository';
 import { SequencesRepository } from '../../sequences/sequences.repository';
 import { CustomerInvitationService } from './customer-invitation.service';
 import { serializeContact } from '../utils/contact.serializer';
+import { assertCustomerMobileAvailable } from '../utils/mobile-uniqueness.util';
 
 @Injectable()
 export class CustomerContactsService {
@@ -25,6 +28,7 @@ export class CustomerContactsService {
     private readonly activitiesRepository: CustomerActivitiesRepository,
     private readonly sequencesRepository: SequencesRepository,
     private readonly invitationService: CustomerInvitationService,
+    private readonly usersRepository: UsersRepository,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
   ) {}
 
@@ -42,6 +46,7 @@ export class CustomerContactsService {
   async create(customerId: string, dto: CreateContactDto, actor: AuthUser) {
     await this.ensureCustomer(customerId);
     await this.assertEmailAvailable(dto.email);
+    await this.assertMobileAvailable(dto.mobile);
 
     const isPrimary = dto.isPrimary ?? false;
     if (isPrimary) {
@@ -91,6 +96,10 @@ export class CustomerContactsService {
 
     if (dto.email && dto.email.toLowerCase() !== contact.email) {
       await this.assertEmailAvailable(dto.email, contactId);
+    }
+
+    if (dto.mobile !== undefined && !this.isSameMobile(dto.mobile, contact.mobile)) {
+      await this.assertMobileAvailable(dto.mobile, contactId);
     }
 
     const updated = await this.contactsRepository.updateById(contactId, {
@@ -217,6 +226,19 @@ export class CustomerContactsService {
     if (user) {
       throw new ConflictException('This email is already registered in the system');
     }
+  }
+
+  private async assertMobileAvailable(mobile: string | undefined, excludeContactId?: string) {
+    await assertCustomerMobileAvailable(
+      mobile,
+      this.contactsRepository,
+      this.usersRepository,
+      excludeContactId,
+    );
+  }
+
+  private isSameMobile(nextMobile: string, currentMobile: string) {
+    return normalizePhoneDigits(nextMobile) === normalizePhoneDigits(currentMobile);
   }
 
   private async syncPrimaryOnCustomer(customerId: string, contact: { _id: unknown; name: string; email: string; mobile: string }) {

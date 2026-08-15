@@ -1,5 +1,5 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsDateString,
@@ -8,22 +8,28 @@ import {
   IsOptional,
   IsString,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
 import { AccountStatus, Gender, InvitationStatus, Role } from '../../common/enums';
 import type { SortOrder } from '../../common/interfaces/pagination.interface';
 import {
+  IsEmployeeIdField,
+  IsInternalUserNameField,
   IsMobileField,
-  IsPersonNameField,
+  IsOptionalAddressField,
+  IsOptionalDateField,
+  IsOptionalGenderField,
+  IsOptionalMongoIdField,
   IsValidEmailField,
 } from '../../common/validators/field-validators';
 
 export class CreateInternalUserDto {
   @ApiProperty()
-  @IsPersonNameField({ field: 'First name' })
+  @IsInternalUserNameField({ field: 'First name' })
   firstName: string;
 
   @ApiProperty()
-  @IsPersonNameField({ field: 'Last name' })
+  @IsInternalUserNameField({ field: 'Last name' })
   lastName: string;
 
   @ApiProperty()
@@ -35,18 +41,15 @@ export class CreateInternalUserDto {
   phone: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   address?: string;
 
   @ApiPropertyOptional({ enum: Gender })
-  @IsOptional()
-  @IsEnum(Gender)
+  @IsOptionalGenderField()
   gender?: Gender;
 
   @ApiPropertyOptional({ example: 'EMP-001' })
-  @IsOptional()
-  @IsString()
+  @IsEmployeeIdField({ optional: true })
   employeeId?: string;
 
   @ApiPropertyOptional()
@@ -65,13 +68,11 @@ export class CreateInternalUserDto {
   teamId?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsMongoId()
+  @IsOptionalMongoIdField()
   reportingManagerId?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
+  @IsOptionalDateField()
   dateOfJoining?: string;
 
   @ApiProperty({ enum: Role })
@@ -98,12 +99,12 @@ export class CreateInternalUserDto {
 export class UpdateInternalUserDto {
   @ApiPropertyOptional()
   @IsOptional()
-  @IsPersonNameField({ optional: true, field: 'First name' })
+  @IsInternalUserNameField({ optional: true, field: 'First name' })
   firstName?: string;
 
   @ApiPropertyOptional()
   @IsOptional()
-  @IsPersonNameField({ optional: true, field: 'Last name' })
+  @IsInternalUserNameField({ optional: true, field: 'Last name' })
   lastName?: string;
 
   @ApiPropertyOptional()
@@ -116,20 +117,18 @@ export class UpdateInternalUserDto {
   @IsMobileField({ optional: true })
   phone?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  address?: string;
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptionalAddressField({ nullable: true })
+  address?: string | null;
 
-  @ApiPropertyOptional({ enum: Gender })
-  @IsOptional()
-  @IsEnum(Gender)
-  gender?: Gender;
+  @ApiPropertyOptional({ enum: Gender, nullable: true })
+  @IsOptionalGenderField({ nullable: true })
+  gender?: Gender | null;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
-  employeeId?: string;
+  @ApiPropertyOptional({ nullable: true })
+  @Transform(({ value }) => (value === '' ? null : value))
+  @IsEmployeeIdField({ optional: true })
+  employeeId?: string | null;
 
   @ApiPropertyOptional()
   @IsOptional()
@@ -146,15 +145,13 @@ export class UpdateInternalUserDto {
   @IsMongoId()
   teamId?: string;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsMongoId()
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptionalMongoIdField({ nullable: true })
   reportingManagerId?: string | null;
 
-  @ApiPropertyOptional()
-  @IsOptional()
-  @IsDateString()
-  dateOfJoining?: string;
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptionalDateField({ nullable: true })
+  dateOfJoining?: string | null;
 
   @ApiPropertyOptional({ enum: Role })
   @IsOptional()
