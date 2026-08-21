@@ -71,4 +71,28 @@ export class InvitationsRepository {
       .findByIdAndUpdate(id, { status: InvitationStatus.EXPIRED }, { new: true })
       .exec();
   }
+
+  findInvitationsPastExpiry(now: Date) {
+    return this.invitationModel
+      .find({
+        status: { $in: [InvitationStatus.PENDING, InvitationStatus.RESENT] },
+        expiresAt: { $lt: now },
+      })
+      .exec();
+  }
+
+  findLatestByCustomerId(customerId: string) {
+    return this.invitationModel
+      .findOne({ customerId: new Types.ObjectId(customerId) })
+      .sort({ sentAt: -1, createdAt: -1 })
+      .exec();
+  }
+
+  findDistinctCustomerIdsWithSentInvitations() {
+    return this.invitationModel.distinct('customerId', { sentAt: { $ne: null } }).exec();
+  }
+
+  findDistinctCustomerIdsWithExpiredInvitations() {
+    return this.invitationModel.distinct('customerId', { status: InvitationStatus.EXPIRED }).exec();
+  }
 }

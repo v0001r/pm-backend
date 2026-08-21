@@ -1,19 +1,20 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { IsBoolean, IsEnum, IsOptional, IsString, ValidateNested } from 'class-validator';
+import { IsBoolean, IsEnum, IsOptional, ValidateNested } from 'class-validator';
 import { AccountStatus } from '../../common/enums';
 import {
   IsCompanyNameField,
+  IsCustomerContactNameField,
   IsCustomerEmailField,
   IsInternationalPhoneField,
-  IsPersonNameField,
+  IsOptionalAddressField,
   IsTitleField,
   IsWebsiteField,
 } from '../../common/validators/field-validators';
 
 export class PrimaryContactDto {
   @ApiProperty({ example: 'Brooklyn Zoe' })
-  @IsPersonNameField()
+  @IsCustomerContactNameField()
   name: string;
 
   @ApiPropertyOptional({ example: 'IT Manager' })
@@ -45,28 +46,23 @@ export class CreateCustomerDto {
   phone?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   address?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   city?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   state?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   postalCode?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   country?: string;
 
   @ApiPropertyOptional({ example: 'https://acme.example.com' })
@@ -103,28 +99,23 @@ export class UpdateCustomerDto {
   phone?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   address?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   city?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   state?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   postalCode?: string;
 
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsString()
+  @IsOptionalAddressField()
   country?: string;
 
   @ApiPropertyOptional()

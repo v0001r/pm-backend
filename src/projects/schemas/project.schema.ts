@@ -33,7 +33,7 @@ export class Project {
   @Prop({ default: '', trim: true })
   label: string;
 
-  @Prop({ required: true, enum: ProjectStatus, default: ProjectStatus.OPEN })
+  @Prop({ type: String, required: true, enum: ProjectStatus, default: ProjectStatus.OPEN })
   status: ProjectStatus;
 
   @Prop({ type: Types.ObjectId, ref: 'User', required: true })
@@ -51,7 +51,7 @@ export class Project {
 
 export const ProjectSchema = SchemaFactory.createForClass(Project);
 
-ProjectSchema.index({ name: 1, customerId: 1 }, { unique: true, partialFilterExpression: { isDeleted: false } });
+ProjectSchema.index({ name: 1 }, { unique: true, partialFilterExpression: { isDeleted: false } });
 ProjectSchema.index({ customerId: 1, status: 1, isDeleted: 1 });
 ProjectSchema.index({ status: 1 });
 ProjectSchema.index({ startDate: 1 });

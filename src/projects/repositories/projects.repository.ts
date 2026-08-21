@@ -8,6 +8,7 @@ import {
 } from '../../common/interfaces/pagination.interface';
 import { ProjectQueryOptions } from '../interfaces/project-query.interface';
 import { buildDeadlineFilter } from '../utils/date-filter.util';
+import { buildProjectSearchMatch } from '../utils/project-search.util';
 import { Project, ProjectDocument } from '../schemas/project.schema';
 
 export interface CreateProjectInput {
@@ -88,10 +89,9 @@ export class ProjectsRepository {
       .exec();
   }
 
-  existsByNameAndCustomer(name: string, customerId: string, excludeId?: string) {
+  existsByName(name: string, excludeId?: string) {
     const filter: Record<string, unknown> = {
       name: name.trim(),
-      customerId: new Types.ObjectId(customerId),
       isDeleted: false,
     };
     if (excludeId) {
@@ -171,17 +171,9 @@ export class ProjectsRepository {
       },
     ];
 
-    if (options.search?.trim()) {
-      const term = options.search.trim();
-      pipeline.push({
-        $match: {
-          $or: [
-            { projectId: { $regex: term, $options: 'i' } },
-            { name: { $regex: term, $options: 'i' } },
-            { 'customer.name': { $regex: term, $options: 'i' } },
-          ],
-        },
-      });
+    const searchMatch = buildProjectSearchMatch(options.search);
+    if (searchMatch) {
+      pipeline.push({ $match: searchMatch });
     }
 
     const countPipeline: PipelineStage[] = [...pipeline, { $count: 'total' }];
@@ -196,7 +188,9 @@ export class ProjectsRepository {
           projectId: 1,
           name: 1,
           customerId: 1,
-          customerName: '$customer.name',
+          customerName: {
+            $ifNull: ['$customer.companyName', '$customer.name'],
+          },
           label: 1,
           startDate: 1,
           endDate: 1,
@@ -301,7 +295,9 @@ export class ProjectsRepository {
             projectId: 1,
             name: 1,
             customerId: 1,
-            customerName: '$customer.name',
+            customerName: {
+            $ifNull: ['$customer.companyName', '$customer.name'],
+          },
             customerEmail: '$customer.email',
             description: 1,
             startDate: 1,

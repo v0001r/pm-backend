@@ -1,6 +1,5 @@
 import {
   BadRequestException,
-  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -26,7 +25,18 @@ import { UserQueryOptions } from '../interfaces/user-query.interface';
 import { UsersRepository } from '../repositories/users.repository';
 import { UserDocument } from '../schemas/user.schema';
 import { buildFullName, serializeUser } from '../utils/user.serializer';
+import {
+  assertInternalUserUniqueFields,
+  isSamePhoneValue,
+} from '../utils/internal-user-uniqueness.util';
 import { StaffInvitationService } from './staff-invitation.service';
+import {
+  ACTIVATION_PENDING_PASSWORD_RESET_MESSAGE,
+  isUserActivationPending,
+} from '../utils/user-activation.util';
+import { initiatePasswordResetForUser } from '../../auth/password-reset.helper';
+import { PasswordResetToken, PasswordResetTokenDocument } from '../../auth/schemas/password-reset-token.schema';
+import { MailService } from '../../mail/mail.service';
 
 @Injectable()
 export class InternalUsersService {
@@ -37,6 +47,9 @@ export class InternalUsersService {
     private readonly staffInvitationService: StaffInvitationService,
     private readonly auditService: AuditService,
     private readonly configService: ConfigService,
+    private readonly mailService: MailService,
+    @InjectModel(PasswordResetToken.name)
+    private readonly passwordResetModel: Model<PasswordResetTokenDocument>,
     @InjectModel(Ticket.name) private readonly ticketModel: Model<TicketDocument>,
   ) {}
 
@@ -61,9 +74,12 @@ export class InternalUsersService {
   async create(dto: CreateInternalUserDto, actor: AuthUser) {
     this.assertInternalRole(dto.role);
 
-    if (await this.usersRepository.existsByEmail(dto.email)) {
-      throw new ConflictException('A user with this email already exists');
-    }
+    const employeeId = await this.resolveEmployeeId(dto.employeeId);
+    await assertInternalUserUniqueFields(this.usersRepository, {
+      email: this.normalizeEmail(dto.email),
+      phone: dto.phone.trim(),
+      employeeId,
+    });
 
     const department = dto.departmentId
       ? await this.orgRepository.findDepartmentById(dto.departmentId)
@@ -86,11 +102,6 @@ export class InternalUsersService {
 
     if (dto.reportingManagerId) {
       await this.validateReportingManager(dto.reportingManagerId);
-    }
-
-    const employeeId = await this.resolveEmployeeId(dto.employeeId);
-    if (await this.usersRepository.existsByEmployeeId(employeeId)) {
-      throw new ConflictException('Employee ID already exists');
     }
 
     const roleDefinition = await this.orgRepository.findRoleByCode(dto.role);
@@ -166,21 +177,32 @@ export class InternalUsersService {
       throw new NotFoundException('User not found');
     }
 
+    const uniqueFields: {
+      email?: string;
+      phone?: string;
+      employeeId?: string | null;
+    } = {};
+
     if (dto.email !== undefined) {
       const normalizedEmail = this.normalizeEmail(dto.email);
       if (normalizedEmail !== this.normalizeEmail(existing.email)) {
-        if (await this.usersRepository.existsByEmail(normalizedEmail, id)) {
-          throw new ConflictException('A user with this email already exists');
-        }
+        uniqueFields.email = normalizedEmail;
+      }
+    }
+
+    if (dto.phone !== undefined) {
+      const trimmedPhone = dto.phone.trim();
+      if (!isSamePhoneValue(trimmedPhone, existing.phone)) {
+        uniqueFields.phone = trimmedPhone;
       }
     }
 
     const nextEmployeeId = this.resolveOptionalEmployeeId(dto.employeeId);
     if (nextEmployeeId && nextEmployeeId !== existing.employeeId) {
-      if (await this.usersRepository.existsByEmployeeId(nextEmployeeId, id)) {
-        throw new ConflictException('Employee ID already exists');
-      }
+      uniqueFields.employeeId = nextEmployeeId;
     }
+
+    await assertInternalUserUniqueFields(this.usersRepository, uniqueFields, id);
 
     const nextReportingManagerId = this.resolveOptionalObjectId(dto.reportingManagerId);
     if (nextReportingManagerId) {
@@ -325,7 +347,36 @@ export class InternalUsersService {
   }
 
   async resetPassword(id: string, actor: AuthUser) {
-    return this.staffInvitationService.sendInvitation(id, actor, { resend: true });
+    const user = await this.usersRepository.findInternalById(id);
+    if (!user) {
+      throw new NotFoundException('User not found');
+    }
+
+    if (user.status !== AccountStatus.ACTIVE) {
+      throw new BadRequestException('Cannot reset password for an inactive user');
+    }
+
+    if (isUserActivationPending(user.invitationStatus)) {
+      throw new BadRequestException(ACTIVATION_PENDING_PASSWORD_RESET_MESSAGE);
+    }
+
+    const result = await initiatePasswordResetForUser(user, {
+      passwordResetModel: this.passwordResetModel,
+      mailService: this.mailService,
+      configService: this.configService,
+    });
+
+    await this.auditService.log({
+      userId: actor.id,
+      action: UserActivityAction.PASSWORD_RESET,
+      module: 'users',
+      description: `Sent password reset link to ${user.email}`,
+      entityType: 'User',
+      entityId: id,
+      newValue: { email: user.email, invitationStatus: user.invitationStatus },
+    });
+
+    return result;
   }
 
   async remove(id: string, actor: AuthUser) {
@@ -363,6 +414,17 @@ export class InternalUsersService {
     const user = await this.usersRepository.findInternalById(userId);
     if (!user) {
       throw new NotFoundException('User not found');
+    }
+
+    if (data.phone !== undefined) {
+      const trimmedPhone = data.phone.trim();
+      if (!isSamePhoneValue(trimmedPhone, user.phone)) {
+        await assertInternalUserUniqueFields(
+          this.usersRepository,
+          { phone: trimmedPhone },
+          userId,
+        );
+      }
     }
 
     const updated = await this.usersRepository.updateById(userId, {

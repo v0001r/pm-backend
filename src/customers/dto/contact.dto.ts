@@ -2,15 +2,15 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { IsBoolean, IsEnum, IsOptional } from 'class-validator';
 import { AccountStatus } from '../../common/enums';
 import {
+  IsContactMobileField,
+  IsCustomerContactNameField,
   IsCustomerEmailField,
-  IsInternationalPhoneField,
-  IsPersonNameField,
   IsTitleField,
 } from '../../common/validators/field-validators';
 
 export class CreateContactDto {
   @ApiProperty()
-  @IsPersonNameField()
+  @IsCustomerContactNameField()
   name: string;
 
   @ApiPropertyOptional()
@@ -23,7 +23,7 @@ export class CreateContactDto {
   email: string;
 
   @ApiPropertyOptional()
-  @IsInternationalPhoneField({ optional: true })
+  @IsContactMobileField({ optional: true })
   mobile?: string;
 
   @ApiPropertyOptional({ default: false })
@@ -39,8 +39,7 @@ export class CreateContactDto {
 
 export class UpdateContactDto {
   @ApiPropertyOptional()
-  @IsOptional()
-  @IsPersonNameField({ optional: true })
+  @IsCustomerContactNameField({ optional: true })
   name?: string;
 
   @ApiPropertyOptional()
@@ -53,7 +52,7 @@ export class UpdateContactDto {
   email?: string;
 
   @ApiPropertyOptional()
-  @IsInternationalPhoneField({ optional: true })
+  @IsContactMobileField({ optional: true })
   mobile?: string;
 
   @ApiPropertyOptional()

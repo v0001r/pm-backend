@@ -1,5 +1,4 @@
 import {
-  ForbiddenException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -12,8 +11,12 @@ import { Request } from 'express';
 import { comparePassword, hashPassword } from '../common/helpers/password.helper';
 import { generateSecureToken, hashToken } from '../common/helpers/token.helper';
 import { sanitizeUser } from '../common/helpers/user.helper';
-import { AccountStatus, Role } from '../common/enums';
+import { Role } from '../common/enums';
+import { ContactsRepository } from '../customers/repositories/contacts.repository';
+import { CustomersRepository } from '../customers/repositories/customers.repository';
 import { MailService } from '../mail/mail.service';
+import { assertUserCanLogin, INACTIVE_ACCOUNT_MESSAGE } from './auth-access.validator';
+import { initiatePasswordResetForUser } from './password-reset.helper';
 import { StaffInvitationService } from '../users/services/staff-invitation.service';
 import {
   ChangePasswordDto,
@@ -36,6 +39,8 @@ interface TokenPayload {
 
 @Injectable()
 export class AuthService {
+  static readonly INACTIVE_ACCOUNT_MESSAGE = INACTIVE_ACCOUNT_MESSAGE;
+
   constructor(
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(RefreshToken.name)
@@ -46,6 +51,8 @@ export class AuthService {
     private readonly configService: ConfigService,
     private readonly staffInvitationService: StaffInvitationService,
     private readonly mailService: MailService,
+    private readonly customersRepository: CustomersRepository,
+    private readonly contactsRepository: ContactsRepository,
   ) {}
 
   async login(dto: LoginDto, req: Request) {
@@ -63,7 +70,7 @@ export class AuthService {
       throw new UnauthorizedException('Invalid email address or password');
     }
 
-    this.assertUserCanLogin(user);
+    await assertUserCanLogin(user, this.customersRepository, this.contactsRepository);
 
     user.lastLogin = new Date();
     await user.save();
@@ -109,7 +116,7 @@ export class AuthService {
     }
 
     try {
-      this.assertUserCanLogin(user);
+      await assertUserCanLogin(user, this.customersRepository, this.contactsRepository);
     } catch (error) {
       await this.revokeTokenFamily(payload.family);
       throw error;
@@ -163,34 +170,11 @@ export class AuthService {
       throw new NotFoundException('No account found with this email address.');
     }
 
-    const rawToken = generateSecureToken();
-    const expiresAt = new Date(
-      Date.now() +
-        this.configService.get<number>('passwordReset.expiresInMinutes', 30) * 60 * 1000,
-    );
-
-    await this.passwordResetModel.updateMany(
-      { userId: user._id, usedAt: null },
-      { usedAt: new Date() },
-    );
-
-    await this.passwordResetModel.create({
-      userId: user._id,
-      tokenHash: hashToken(rawToken),
-      expiresAt,
+    await initiatePasswordResetForUser(user, {
+      passwordResetModel: this.passwordResetModel,
+      mailService: this.mailService,
+      configService: this.configService,
     });
-
-    const frontendUrl = this.configService.get<string>('passwordReset.frontendUrl');
-    const resetUrl = `${frontendUrl}/reset-password?token=${rawToken}`;
-
-    await this.mailService.sendPasswordReset(user.email, {
-      name: user.name ?? user.firstName ?? user.email,
-      resetUrl,
-    });
-
-    if (process.env.NODE_ENV !== 'production') {
-      console.log(`[password-reset] ${user.email}: ${resetUrl}`);
-    }
 
     return {
       message: 'A password reset link has been sent to your email address.',
@@ -269,22 +253,12 @@ export class AuthService {
     return this.findActiveUserById(userId);
   }
 
-  private assertUserCanLogin(user: UserDocument) {
-    if (user.status !== AccountStatus.ACTIVE) {
-      throw new ForbiddenException('This account is not active. Contact your administrator.');
-    }
-
-    if (user.loginEnabled === false) {
-      throw new ForbiddenException('Login is disabled for this account. Contact your administrator.');
-    }
-  }
-
   private async findActiveUserById(userId: string) {
     const user = await this.userModel.findOne({ _id: userId, isDeleted: false }).exec();
     if (!user) {
       throw new UnauthorizedException('User not found');
     }
-    this.assertUserCanLogin(user);
+    await assertUserCanLogin(user, this.customersRepository, this.contactsRepository);
     return user;
   }
 

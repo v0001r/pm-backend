@@ -6,6 +6,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { getInvitationExpiryDate } from '../../auth/activation-token.util';
 import { AuditService } from '../../audit/audit.service';
 import { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { AccountStatus, InvitationStatus, UserActivityAction } from '../../common/enums';
@@ -57,10 +58,7 @@ export class StaffInvitationService {
 
     const pending = await this.invitationsRepository.findPendingByUserId(userId);
     const token = generateSecureToken(32);
-    const expiresAt = new Date(
-      Date.now() +
-        this.configService.get<number>('invitation.expiresInHours', 72) * 60 * 60 * 1000,
-    );
+    const expiresAt = getInvitationExpiryDate(this.configService);
 
     const invitation = await this.invitationsRepository.create({
       userId: user._id,

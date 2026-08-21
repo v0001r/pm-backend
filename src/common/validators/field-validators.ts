@@ -14,18 +14,26 @@ import {
   MinLength,
   Validate,
   ValidateIf,
+  ValidationArguments,
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
 import {
   CUSTOMER_EMAIL_VALIDATION_MESSAGE,
   FIELD_LIMITS,
-  GLUED_EMAIL_TLD_PATTERN,
   WEBSITE_VALIDATION_MESSAGE,
   WHITESPACE_VALIDATION_MESSAGE,
   normalizeEmail,
   normalizeMobile,
 } from '../constants/field-limits';
+import {
+  isValidCustomerContactName,
+  isValidCustomerEmail,
+  isValidInternationalPhone,
+  isValidOptionalText,
+  isValidOptionalTitle,
+  isValidWebsiteUrl,
+} from '../helpers/customer-field-validation.helper';
 
 @ValidatorConstraint({ name: 'validPersonNameWhitespace', async: false })
 class ValidPersonNameWhitespaceConstraint implements ValidatorConstraintInterface {
@@ -92,25 +100,7 @@ class ValidCustomerEmailConstraint implements ValidatorConstraintInterface {
       return false;
     }
 
-    const email = value.trim().toLowerCase();
-    const emailPattern =
-      /^[a-z0-9._%+-]+@[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/;
-    if (!emailPattern.test(email)) {
-      return false;
-    }
-
-    const [, domain = ''] = email.split('@');
-    const lastDot = domain.lastIndexOf('.');
-    if (lastDot <= 0) {
-      return false;
-    }
-
-    const tld = domain.slice(lastDot + 1);
-    if (!/^[a-z]{2,63}$/.test(tld)) {
-      return false;
-    }
-
-    return !GLUED_EMAIL_TLD_PATTERN.test(tld);
+    return isValidCustomerEmail(value);
   }
 
   defaultMessage() {
@@ -125,16 +115,7 @@ class ValidInternationalPhoneConstraint implements ValidatorConstraintInterface 
       return false;
     }
 
-    const trimmed = value.trim();
-    if (!trimmed) {
-      return false;
-    }
-
-    if (!/^[+]?[\d\s().-]+$/.test(trimmed)) {
-      return false;
-    }
-
-    return /\d/.test(trimmed);
+    return isValidInternationalPhone(value);
   }
 
   defaultMessage() {
@@ -149,23 +130,56 @@ class ValidWebsiteConstraint implements ValidatorConstraintInterface {
       return false;
     }
 
-    const url = value.trim();
-    if (!url) {
-      return false;
-    }
-
-    const candidate = /^https?:\/\//i.test(url) ? url : `https://${url}`;
-
-    try {
-      const parsed = new URL(candidate);
-      return Boolean(parsed.hostname.includes('.'));
-    } catch {
-      return false;
-    }
+    return isValidWebsiteUrl(value);
   }
 
   defaultMessage() {
     return WEBSITE_VALIDATION_MESSAGE;
+  }
+}
+
+@ValidatorConstraint({ name: 'validOptionalText', async: false })
+class ValidOptionalTextConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    if (typeof value !== 'string') {
+      return false;
+    }
+
+    return isValidOptionalText(value);
+  }
+
+  defaultMessage() {
+    return WHITESPACE_VALIDATION_MESSAGE;
+  }
+}
+
+@ValidatorConstraint({ name: 'validCustomerContactName', async: false })
+class ValidCustomerContactNameConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    if (typeof value !== 'string') {
+      return false;
+    }
+
+    return isValidCustomerContactName(value);
+  }
+
+  defaultMessage() {
+    return 'Name can only contain letters and spaces';
+  }
+}
+
+@ValidatorConstraint({ name: 'validOptionalTitle', async: false })
+class ValidOptionalTitleConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    if (typeof value !== 'string') {
+      return false;
+    }
+
+    return isValidOptionalTitle(value);
+  }
+
+  defaultMessage() {
+    return 'Title must be at least 3 characters';
   }
 }
 
@@ -320,10 +334,35 @@ export function IsWebsiteField(options?: { optional?: boolean }) {
 
 export function IsOptionalAddressField(options?: { nullable?: boolean }) {
   const decorators: Array<ClassDecorator | PropertyDecorator | MethodDecorator> = [
+    Transform(({ value }) => trimString(value)),
     IsString(),
-    Validate(ValidWhitespaceTextConstraint),
+    Validate(ValidOptionalTextConstraint),
     ...optionalFieldDecorators(options?.nullable),
   ];
+
+  return applyDecorators(...decorators);
+}
+
+export function IsCustomerContactNameField(options?: { optional?: boolean }) {
+  const decorators: Array<ClassDecorator | PropertyDecorator | MethodDecorator> = [
+    IsString(),
+    Transform(({ value }) => trimString(value)),
+  ];
+
+  if (options?.optional) {
+    decorators.push(
+      IsOptional(),
+      ValidateIf((_, value) => value !== '' && value != null),
+    );
+  } else {
+    decorators.push(IsNotEmpty({ message: 'Name is required' }));
+  }
+
+  decorators.push(
+    Validate(ValidCustomerContactNameConstraint),
+    MinLength(FIELD_LIMITS.NAME_MIN, { message: 'Name must be at least 3 characters' }),
+    MaxLength(FIELD_LIMITS.CUSTOMER_CONTACT_NAME_MAX, { message: 'Maximum 75 characters are allowed.' }),
+  );
 
   return applyDecorators(...decorators);
 }
@@ -420,19 +459,25 @@ export function IsEmployeeIdField(options?: { optional?: boolean }) {
 }
 
 export function IsTitleField(options?: { optional?: boolean }) {
-  const decorators: Array<ClassDecorator | PropertyDecorator | MethodDecorator> = [IsString()];
+  const decorators: Array<ClassDecorator | PropertyDecorator | MethodDecorator> = [
+    Transform(({ value }) => trimString(value)),
+    IsString(),
+  ];
 
   if (options?.optional) {
     decorators.push(
       IsOptional(),
       ValidateIf((_, value) => value !== '' && value != null),
+      Validate(ValidOptionalTitleConstraint),
     );
   } else {
     decorators.push(IsNotEmpty({ message: 'Title is required' }));
+    decorators.push(
+      MinLength(FIELD_LIMITS.TITLE_MIN, { message: 'Title must be at least 3 characters' }),
+    );
   }
 
   decorators.push(
-    MinLength(FIELD_LIMITS.TITLE_MIN, { message: 'Title must be at least 3 characters' }),
     MaxLength(FIELD_LIMITS.TITLE_MAX, { message: 'Title cannot exceed 100 characters' }),
   );
 
@@ -452,6 +497,91 @@ export function IsSubjectField(options?: { optional?: boolean }) {
     MinLength(FIELD_LIMITS.SUBJECT_MIN, { message: 'Subject must be at least 3 characters' }),
     MaxLength(FIELD_LIMITS.SUBJECT_MAX, { message: 'Subject cannot exceed 250 characters' }),
   );
+
+  return applyDecorators(...decorators);
+}
+
+@ValidatorConstraint({ name: 'validProjectName', async: false })
+class ValidProjectNameConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    if (typeof value !== 'string') {
+      return false;
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return false;
+    }
+
+    return !/\s{2,}/.test(trimmed);
+  }
+
+  defaultMessage(args: ValidationArguments) {
+    const trimmed = typeof args.value === 'string' ? args.value.trim() : '';
+    if (!trimmed) {
+      return 'Project name is required';
+    }
+    return 'Project name cannot contain consecutive spaces';
+  }
+}
+
+export function IsProjectNameField(options?: { optional?: boolean }) {
+  const decorators: Array<ClassDecorator | PropertyDecorator | MethodDecorator> = [
+    Transform(({ value }) => trimString(value)),
+    IsString(),
+    Validate(ValidProjectNameConstraint),
+  ];
+
+  if (options?.optional) {
+    decorators.push(IsOptional());
+  } else {
+    decorators.push(IsNotEmpty({ message: 'Project name is required' }));
+  }
+
+  decorators.push(
+    MaxLength(FIELD_LIMITS.PROJECT_NAME_MAX, {
+      message: `Project name cannot exceed ${FIELD_LIMITS.PROJECT_NAME_MAX} characters`,
+    }),
+  );
+
+  return applyDecorators(...decorators);
+}
+
+@ValidatorConstraint({ name: 'validContactMobile', async: false })
+class ValidContactMobileConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    if (typeof value !== 'string') {
+      return false;
+    }
+
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return true;
+    }
+
+    return (normalizeMobile(trimmed) as string).length <= FIELD_LIMITS.MOBILE_MAX_DIGITS;
+  }
+
+  defaultMessage() {
+    return `Mobile number cannot exceed ${FIELD_LIMITS.MOBILE_MAX_DIGITS} digits`;
+  }
+}
+
+export function IsContactMobileField(options?: { optional?: boolean }) {
+  const decorators: Array<ClassDecorator | PropertyDecorator | MethodDecorator> = [
+    Transform(({ value }) => trimString(value)),
+    IsString(),
+    Validate(ValidContactMobileConstraint),
+  ];
+
+  if (options?.optional) {
+    decorators.push(
+      IsOptional(),
+      ValidateIf((_, value) => value !== '' && value != null),
+    );
+  } else {
+    decorators.push(IsNotEmpty({ message: 'Mobile number is required' }));
+  }
 
   return applyDecorators(...decorators);
 }

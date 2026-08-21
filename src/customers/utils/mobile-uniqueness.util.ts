@@ -1,12 +1,13 @@
-import { ConflictException } from '@nestjs/common';
 import { ContactsRepository } from '../repositories/contacts.repository';
-import { UsersRepository } from '../../users/repositories/users.repository';
+import { CustomerFieldValidationException } from './customer-uniqueness.util';
+
+export const CUSTOMER_MOBILE_DUPLICATE_MESSAGE = 'Mobile number already exists.';
 
 export async function assertCustomerMobileAvailable(
   mobile: string | undefined,
   contactsRepository: ContactsRepository,
-  usersRepository: UsersRepository,
   excludeContactId?: string,
+  fieldKey: 'mobile' | 'contactMobile' = 'mobile',
 ) {
   if (!mobile?.trim()) {
     return;
@@ -14,11 +15,8 @@ export async function assertCustomerMobileAvailable(
 
   const existingContact = await contactsRepository.findByMobile(mobile, excludeContactId);
   if (existingContact) {
-    throw new ConflictException('Mobile number already exists.');
-  }
-
-  const existingUser = await usersRepository.findInternalByPhone(mobile);
-  if (existingUser) {
-    throw new ConflictException('Mobile number already exists.');
+    throw new CustomerFieldValidationException({
+      [fieldKey]: CUSTOMER_MOBILE_DUPLICATE_MESSAGE,
+    });
   }
 }

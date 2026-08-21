@@ -10,7 +10,6 @@ import { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { AccountStatus, CustomerActivityAction } from '../../common/enums';
 import { normalizePhoneDigits } from '../../common/constants/field-limits';
 import { User, UserDocument } from '../../users/schemas/user.schema';
-import { UsersRepository } from '../../users/repositories/users.repository';
 import { CreateContactDto, UpdateContactDto } from '../dto/contact.dto';
 import { CustomerActivitiesRepository } from '../repositories/customer-activities.repository';
 import { ContactsRepository } from '../repositories/contacts.repository';
@@ -19,6 +18,7 @@ import { SequencesRepository } from '../../sequences/sequences.repository';
 import { CustomerInvitationService } from './customer-invitation.service';
 import { serializeContact } from '../utils/contact.serializer';
 import { assertCustomerMobileAvailable } from '../utils/mobile-uniqueness.util';
+import { CUSTOMER_EMAIL_DUPLICATE_MESSAGE, CustomerFieldValidationException } from '../utils/customer-uniqueness.util';
 
 @Injectable()
 export class CustomerContactsService {
@@ -28,7 +28,6 @@ export class CustomerContactsService {
     private readonly activitiesRepository: CustomerActivitiesRepository,
     private readonly sequencesRepository: SequencesRepository,
     private readonly invitationService: CustomerInvitationService,
-    private readonly usersRepository: UsersRepository,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
   ) {}
 
@@ -219,22 +218,12 @@ export class CustomerContactsService {
   private async assertEmailAvailable(email: string, excludeContactId?: string) {
     const existing = await this.contactsRepository.findByEmail(email);
     if (existing && existing._id.toString() !== excludeContactId) {
-      throw new ConflictException('A contact with this email already exists');
-    }
-
-    const user = await this.userModel.findOne({ email: email.toLowerCase().trim(), isDeleted: false }).exec();
-    if (user) {
-      throw new ConflictException('This email is already registered in the system');
+      throw new CustomerFieldValidationException({ contactEmail: CUSTOMER_EMAIL_DUPLICATE_MESSAGE });
     }
   }
 
   private async assertMobileAvailable(mobile: string | undefined, excludeContactId?: string) {
-    await assertCustomerMobileAvailable(
-      mobile,
-      this.contactsRepository,
-      this.usersRepository,
-      excludeContactId,
-    );
+    await assertCustomerMobileAvailable(mobile, this.contactsRepository, excludeContactId);
   }
 
   private isSameMobile(nextMobile: string, currentMobile: string) {

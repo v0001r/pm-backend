@@ -128,6 +128,13 @@ export class CustomersRepository {
       filter.invitationStatus = options.invitationStatus;
     }
 
+    if (options.excludeCustomerIds?.length) {
+      const excluded = options.excludeCustomerIds.map((id) => new Types.ObjectId(id));
+      filter._id = filter._id
+        ? { $and: [filter._id, { $nin: excluded }] }
+        : { $nin: excluded };
+    }
+
     if (options.createdFrom || options.createdTo) {
       const createdAt: Record<string, Date> = {};
       if (options.createdFrom) createdAt.$gte = new Date(options.createdFrom);

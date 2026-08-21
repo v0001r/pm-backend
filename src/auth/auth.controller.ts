@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Post, Req } from '@nestjs/common';
+import { Body, Controller, Get, Post, Query, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiOperation,
@@ -9,6 +9,7 @@ import type { Request } from 'express';
 import { CurrentUser } from '../common/decorators/current-user.decorator';
 import { Public } from '../common/decorators/public.decorator';
 import { SWAGGER_BEARER_AUTH } from '../config/swagger.config';
+import { AccountActivationService } from './account-activation.service';
 import { AuthService } from './auth.service';
 import {
   ActivateAccountDto,
@@ -19,14 +20,13 @@ import {
   RefreshTokenDto,
   ResetPasswordDto,
 } from './dto/auth.dto';
-import { CustomerInvitationService } from '../customers/services/customer-invitation.service';
 
 @ApiTags('Auth')
 @Controller('auth')
 export class AuthController {
   constructor(
     private readonly authService: AuthService,
-    private readonly invitationService: CustomerInvitationService,
+    private readonly accountActivationService: AccountActivationService,
   ) {}
 
   @Public()
@@ -60,10 +60,17 @@ export class AuthController {
   }
 
   @Public()
+  @Get('activate/validate')
+  @ApiOperation({ summary: 'Validate an account activation token from invitation link' })
+  validateActivationToken(@Query('token') token: string) {
+    return this.accountActivationService.validateToken(token ?? '');
+  }
+
+  @Public()
   @Post('activate')
-  @ApiOperation({ summary: 'Activate portal account from invitation link' })
+  @ApiOperation({ summary: 'Activate account from invitation link' })
   activate(@Body() dto: ActivateAccountDto) {
-    return this.invitationService.activateAccount(dto.token, dto.password);
+    return this.accountActivationService.activateAccount(dto.token, dto.password);
   }
 
   @Public()

@@ -2,20 +2,18 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import {
   IsDateString,
   IsEnum,
+  IsInt,
   IsMongoId,
-  IsNotEmpty,
-  IsNumber,
   IsOptional,
   IsString,
   Min,
-  MinLength,
 } from 'class-validator';
 import { ProjectStatus } from '../../common/enums';
+import { IsProjectNameField } from '../../common/validators/field-validators';
 
 export class CreateProjectDto {
   @ApiProperty({ example: 'Website Redesign' })
-  @IsString()
-  @MinLength(1)
+  @IsProjectNameField()
   name: string;
 
   @ApiProperty({ description: 'MongoDB customer ID' })
@@ -37,7 +35,8 @@ export class CreateProjectDto {
   endDate?: string;
 
   @ApiProperty({ example: 200 })
-  @IsNumber()
+  @IsInt()
+  @Min(0.01)
   maxHours: number;
 
   @ApiPropertyOptional({ example: 'High Priority' })
@@ -51,9 +50,7 @@ export class CreateProjectDto {
 }
 
 export class UpdateProjectDto {
-  @IsOptional()
-  @IsString()
-  @MinLength(1)
+  @IsProjectNameField({ optional: true })
   name?: string;
 
   @IsOptional()
@@ -73,7 +70,7 @@ export class UpdateProjectDto {
   endDate?: string | null;
 
   @IsOptional()
-  @IsNumber()
+  @IsInt()
   @Min(0.01)
   maxHours?: number;
 

@@ -9,6 +9,7 @@ export interface CustomerQueryOptions {
   search?: string;
   status?: AccountStatus;
   invitationStatus?: InvitationStatus;
+  excludeCustomerIds?: string[];
   createdFrom?: string;
   createdTo?: string;
   sortBy?: CustomerSortField;

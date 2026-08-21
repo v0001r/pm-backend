@@ -142,16 +142,11 @@ export class ProjectsService {
     }
 
     const nextName = dto.name?.trim() ?? existing.name;
-    const nextCustomerId = dto.customerId ?? existing.customerId.toString();
 
-    if (dto.name || dto.customerId) {
-      const duplicate = await this.projectsRepository.existsByNameAndCustomer(
-        nextName,
-        nextCustomerId,
-        id,
-      );
+    if (dto.name) {
+      const duplicate = await this.projectsRepository.existsByName(nextName, id);
       if (duplicate) {
-        throw new BadRequestException('Project name must be unique for this customer');
+        this.throwProjectNameConflict();
       }
     }
 
@@ -220,15 +215,20 @@ export class ProjectsService {
     return { message: 'Project deleted successfully' };
   }
 
+  private throwProjectNameConflict() {
+    throw new BadRequestException({
+      message: 'Project name already exists',
+      errorCode: 'PROJECT_NAME_TAKEN',
+      fieldErrors: { name: 'Project name already exists' },
+    });
+  }
+
   private async validateProjectPayload(dto: CreateProjectDto) {
     await this.customersService.ensureActive(dto.customerId);
 
-    const duplicate = await this.projectsRepository.existsByNameAndCustomer(
-      dto.name,
-      dto.customerId,
-    );
+    const duplicate = await this.projectsRepository.existsByName(dto.name);
     if (duplicate) {
-      throw new BadRequestException('Project name must be unique for this customer');
+      this.throwProjectNameConflict();
     }
 
     this.validateDates(new Date(dto.startDate), dto.endDate ? new Date(dto.endDate) : null);

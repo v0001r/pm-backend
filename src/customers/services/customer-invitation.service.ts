@@ -7,6 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model, Types } from 'mongoose';
+import { getInvitationExpiryDate } from '../../auth/activation-token.util';
 import { AuthUser } from '../../common/interfaces/auth-user.interface';
 import { AccountStatus, InvitationStatus, Role } from '../../common/enums';
 import { hashPassword } from '../../common/helpers/password.helper';
@@ -19,6 +20,7 @@ import { InvitationsRepository } from '../repositories/invitations.repository';
 import { CustomersRepository } from '../repositories/customers.repository';
 import { CustomerActivitiesRepository } from '../repositories/customer-activities.repository';
 import { CustomerActivityAction } from '../../common/enums';
+import { resolveCustomerInvitationStatus } from '../utils/customer-invitation-status.util';
 
 @Injectable()
 export class CustomerInvitationService {
@@ -62,7 +64,20 @@ export class CustomerInvitationService {
       .exec();
 
     if (existingUser && existingUser.role !== Role.CLIENT) {
-      throw new ConflictException('This email is already used by an internal account');
+      await this.contactsRepository.updateById(contactId, {
+        portalAccess: false,
+        invitationStatus: InvitationStatus.NOT_SENT,
+      });
+      await this.customersRepository.updateById(customerId, {
+        invitationStatus: InvitationStatus.NOT_SENT,
+      });
+
+      return {
+        invitationId: null,
+        expiresAt: null,
+        email: contact.email,
+        portalSkipped: true,
+      };
     }
 
     if (existingUser && existingUser.customerId?.toString() !== customerId) {
@@ -106,10 +121,7 @@ export class CustomerInvitationService {
     const pending = await this.invitationsRepository.findPendingByContactId(contactId);
 
     const token = generateSecureToken(32);
-    const expiresAt = new Date(
-      Date.now() +
-        this.configService.get<number>('invitation.expiresInHours', 72) * 60 * 60 * 1000,
-    );
+    const expiresAt = getInvitationExpiryDate(this.configService);
 
     const invitation = await this.invitationsRepository.create({
       customerId: customer._id,
@@ -172,64 +184,68 @@ export class CustomerInvitationService {
     return { invitationId: invitation._id.toString(), expiresAt, email: contact.email };
   }
 
-  async activateAccount(token: string, password: string) {
-    const invitation = await this.invitationsRepository.findByToken(token);
+  async markInvitationExpired(invitationId: string, now = new Date()) {
+    const invitation = await this.invitationsRepository.findById(invitationId);
     if (!invitation) {
-      throw new BadRequestException('Invalid invitation link');
+      return;
     }
 
-    if (invitation.status === InvitationStatus.ACCEPTED) {
-      throw new BadRequestException('This invitation has already been accepted');
+    if (invitation.status !== InvitationStatus.EXPIRED) {
+      await this.invitationsRepository.markExpired(invitationId);
     }
 
-    if (invitation.expiresAt < new Date() || invitation.status === InvitationStatus.EXPIRED) {
+    await this.syncDenormalizedInvitationStatus(invitation, now);
+  }
+
+  async getCustomerIdsWithSentInvitations() {
+    const customerIds = await this.invitationsRepository.findDistinctCustomerIdsWithSentInvitations();
+    return customerIds.map((id) => id.toString());
+  }
+
+  async syncExpiredInvitationStatuses(now = new Date()) {
+    const pastExpiry = await this.invitationsRepository.findInvitationsPastExpiry(now);
+
+    for (const invitation of pastExpiry) {
       await this.invitationsRepository.markExpired(invitation._id.toString());
-      throw new BadRequestException('This invitation has expired. Please request a new invitation.');
     }
 
-    const user = await this.userModel
-      .findOne({ _id: invitation.userId, isDeleted: false })
-      .select('+password')
-      .exec();
+    const customerIds = new Set<string>([
+      ...pastExpiry.map((invitation) => invitation.customerId.toString()),
+      ...(await this.invitationsRepository.findDistinctCustomerIdsWithExpiredInvitations()).map((id) =>
+        id.toString(),
+      ),
+    ]);
 
-    if (!user) {
-      throw new NotFoundException('Portal user not found');
+    for (const customerId of customerIds) {
+      const latest = await this.invitationsRepository.findLatestByCustomerId(customerId);
+      if (!latest) {
+        continue;
+      }
+
+      const resolvedStatus = resolveCustomerInvitationStatus(latest, now);
+      if (resolvedStatus === InvitationStatus.EXPIRED) {
+        await this.syncDenormalizedInvitationStatus(latest, now);
+      }
     }
+  }
 
-    user.password = await hashPassword(password);
-    user.mustChangePassword = false;
-    user.passwordChangedAt = new Date();
-    user.status = AccountStatus.ACTIVE;
-    await user.save();
+  private async syncDenormalizedInvitationStatus(
+    invitation: {
+      customerId: Types.ObjectId;
+      contactId: Types.ObjectId;
+      status: InvitationStatus;
+      expiresAt: Date;
+    },
+    now = new Date(),
+  ) {
+    const status = resolveCustomerInvitationStatus(invitation, now);
 
-    await this.invitationsRepository.markAccepted(invitation._id.toString());
-
-    const customerId = invitation.customerId.toString();
-    await this.customersRepository.updateById(customerId, {
-      invitationStatus: InvitationStatus.ACCEPTED,
+    await this.customersRepository.updateById(invitation.customerId.toString(), {
+      invitationStatus: status,
     });
     await this.contactsRepository.updateById(invitation.contactId.toString(), {
-      invitationStatus: InvitationStatus.ACCEPTED,
+      invitationStatus: status,
     });
-
-    await this.activitiesRepository.create({
-      customerId,
-      action: CustomerActivityAction.INVITATION_ACCEPTED,
-      performedBy: user._id.toString(),
-      metadata: { contactId: invitation.contactId.toString() },
-    });
-
-    const customer = await this.customersRepository.findById(customerId);
-    if (customer) {
-      const frontendUrl = this.configService.get<string>('invitation.frontendUrl');
-      await this.mailService.sendWelcome(user.email, {
-        name: user.name,
-        companyName: customer.companyName ?? customer.name ?? '',
-        loginUrl: `${frontendUrl}/login`,
-      });
-    }
-
-    return { message: 'Account activated successfully. You can now sign in.' };
   }
 
   private generateTemporaryPassword() {

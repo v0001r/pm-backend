@@ -8,6 +8,8 @@ import {
 } from '../../common/interfaces/pagination.interface';
 import { AccountStatus, InvitationStatus, Role } from '../../common/enums';
 import { normalizePhoneDigits } from '../../common/constants/field-limits';
+import { normalizeComparablePhone } from '../utils/internal-user-uniqueness.util';
+import { Contact, ContactDocument } from '../../customers/schemas/contact.schema';
 import { UserQueryOptions } from '../interfaces/user-query.interface';
 import { User, UserDocument } from '../schemas/user.schema';
 
@@ -15,7 +17,10 @@ const INTERNAL_ROLES = [Role.ADMIN, Role.STAFF];
 
 @Injectable()
 export class UsersRepository {
-  constructor(@InjectModel(User.name) private readonly userModel: Model<UserDocument>) {}
+  constructor(
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
+    @InjectModel(Contact.name) private readonly contactModel: Model<ContactDocument>,
+  ) {}
 
   create(data: Partial<User>) {
     return this.userModel.create(data);
@@ -97,19 +102,36 @@ export class UsersRepository {
     return this.userModel.exists(filter).exec();
   }
 
-  async findInternalByPhone(phone: string) {
+  async findInternalByPhone(phone: string, excludeUserId?: string) {
+    const normalizedPhone = normalizeComparablePhone(phone);
+    if (!normalizedPhone) {
+      return null;
+    }
+
+    const filter: Record<string, unknown> = {
+      isDeleted: false,
+      role: { $in: INTERNAL_ROLES },
+    };
+    if (excludeUserId) {
+      filter._id = { $ne: new Types.ObjectId(excludeUserId) };
+    }
+
+    const users = await this.userModel.find(filter).select('phone').exec();
+
+    return (
+      users.find((user) => normalizeComparablePhone(user.phone) === normalizedPhone) ?? null
+    );
+  }
+
+  async findContactByPhone(phone: string) {
     const normalizedPhone = normalizePhoneDigits(phone);
     if (!normalizedPhone) {
       return null;
     }
 
-    const users = await this.userModel
-      .find({ isDeleted: false, role: { $in: INTERNAL_ROLES } })
-      .select('phone')
-      .exec();
-
+    const contacts = await this.contactModel.find({ isDeleted: false }).select('mobile').exec();
     return (
-      users.find((user) => normalizePhoneDigits(user.phone) === normalizedPhone) ?? null
+      contacts.find((contact) => normalizePhoneDigits(contact.mobile) === normalizedPhone) ?? null
     );
   }
 

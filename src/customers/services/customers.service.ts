@@ -17,13 +17,13 @@ import {
 import { SequencesRepository } from '../../sequences/sequences.repository';
 import { Ticket, TicketDocument } from '../../tickets/schemas/ticket.schema';
 import { User, UserDocument } from '../../users/schemas/user.schema';
-import { UsersRepository } from '../../users/repositories/users.repository';
 import {
   CreateCustomerDto,
   UpdateCustomerDto,
   UpdateCustomerStatusDto,
 } from '../dto/customer.dto';
 import { QueryCustomersDto } from '../dto/query-customers.dto';
+import { CustomerQueryOptions } from '../interfaces/customer-query.interface';
 import { CustomerActivitiesRepository } from '../repositories/customer-activities.repository';
 import { CustomerStatsRepository } from '../repositories/customer-stats.repository';
 import { ContactsRepository } from '../repositories/contacts.repository';
@@ -31,7 +31,7 @@ import { CustomersRepository } from '../repositories/customers.repository';
 import { CustomerInvitationService } from './customer-invitation.service';
 import { assertCustomerAdmin, assertCustomerReader, assertCustomerWriter } from '../utils/customer-access.util';
 import { serializeCustomer } from '../utils/customer.serializer';
-import { assertCustomerMobileAvailable } from '../utils/mobile-uniqueness.util';
+import { assertCustomerCreateUniqueFields, CUSTOMER_EMAIL_DUPLICATE_MESSAGE, CustomerFieldValidationException } from '../utils/customer-uniqueness.util';
 
 @Injectable()
 export class CustomersService {
@@ -43,7 +43,6 @@ export class CustomersService {
     private readonly invitationService: CustomerInvitationService,
     private readonly auditService: AuditService,
     private readonly statsRepository: CustomerStatsRepository,
-    private readonly usersRepository: UsersRepository,
     @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     @InjectModel(Ticket.name) private readonly ticketModel: Model<TicketDocument>,
   ) {}
@@ -145,7 +144,24 @@ export class CustomersService {
       };
     }
 
-    const result = await this.customersRepository.findPaginated(query);
+    if (
+      query.invitationStatus === InvitationStatus.EXPIRED ||
+      query.invitationStatus === InvitationStatus.PENDING ||
+      query.invitationStatus === InvitationStatus.RESENT ||
+      query.invitationStatus === InvitationStatus.ACCEPTED
+    ) {
+      await this.invitationService.syncExpiredInvitationStatuses();
+    }
+
+    const paginatedQuery: CustomerQueryOptions = { ...query };
+
+    if (query.invitationStatus === InvitationStatus.NOT_SENT) {
+      paginatedQuery.invitationStatus = undefined;
+      paginatedQuery.excludeCustomerIds =
+        await this.invitationService.getCustomerIdsWithSentInvitations();
+    }
+
+    const result = await this.customersRepository.findPaginated(paginatedQuery);
     return {
       items: result.items.map(serializeCustomer),
       meta: result.meta,
@@ -186,7 +202,7 @@ export class CustomersService {
     if (dto.email) {
       const duplicateEmail = await this.customersRepository.existsByOrgEmail(dto.email, id);
       if (duplicateEmail) {
-        throw new ConflictException('A customer with this email already exists');
+        throw new CustomerFieldValidationException({ email: CUSTOMER_EMAIL_DUPLICATE_MESSAGE });
       }
     }
 
@@ -245,14 +261,16 @@ export class CustomersService {
       throw new NotFoundException('Customer not found');
     }
 
+    const customerObjectId = new Types.ObjectId(id);
+
     if (dto.status === AccountStatus.INACTIVE) {
       await this.userModel.updateMany(
-        { customerId: id, isDeleted: false },
+        { customerId: customerObjectId, isDeleted: false },
         { status: AccountStatus.INACTIVE },
       );
     } else if (dto.status === AccountStatus.ACTIVE) {
       await this.userModel.updateMany(
-        { customerId: id, isDeleted: false, role: Role.CLIENT },
+        { customerId: customerObjectId, isDeleted: false, role: Role.CLIENT },
         { status: AccountStatus.ACTIVE },
       );
     }
@@ -377,33 +395,18 @@ export class CustomersService {
   }
 
   private async validateCreate(dto: CreateCustomerDto) {
-    const duplicateName = await this.customersRepository.existsByCompanyName(dto.companyName);
-    if (duplicateName) {
-      throw new ConflictException('A customer with this company name already exists');
-    }
-
-    const orgEmail = (dto.email ?? dto.primaryContact.email).toLowerCase().trim();
-    const duplicateEmail = await this.customersRepository.existsByOrgEmail(orgEmail);
-    if (duplicateEmail) {
-      throw new ConflictException('A customer with this email already exists');
-    }
-
-    const contactEmail = await this.contactsRepository.findByEmail(dto.primaryContact.email);
-    if (contactEmail) {
-      throw new ConflictException('A contact with this email already exists');
-    }
-
-    await assertCustomerMobileAvailable(
-      dto.primaryContact.mobile,
+    await assertCustomerCreateUniqueFields(
+      {
+        companyName: dto.companyName,
+        email: dto.email,
+        primaryContact: dto.primaryContact,
+      },
+      {
+        existsByCompanyName: (companyName) => this.customersRepository.existsByCompanyName(companyName),
+        existsByOrgEmail: (email) => this.customersRepository.existsByOrgEmail(email),
+        findContactByEmail: (email) => this.contactsRepository.findByEmail(email),
+      },
       this.contactsRepository,
-      this.usersRepository,
     );
-
-    const user = await this.userModel
-      .findOne({ email: dto.primaryContact.email.toLowerCase().trim(), isDeleted: false })
-      .exec();
-    if (user) {
-      throw new ConflictException('This email is already registered in the system');
-    }
   }
 }
