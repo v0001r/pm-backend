@@ -18,6 +18,7 @@ import { TicketNotificationsService } from './services/ticket-notifications.serv
 import { TicketSchedulerBootstrap } from './services/ticket-scheduler.bootstrap';
 import { TicketsController } from './tickets.controller';
 import { TicketsService } from './tickets.service';
+import { SlaMonitorScheduler } from '../sla/sla-monitor.scheduler';
 
 @Module({
   imports: [
@@ -42,6 +43,7 @@ import { TicketsService } from './tickets.service';
     TicketsService,
     TicketNotificationsService,
     TicketApprovalScheduler,
+    SlaMonitorScheduler,
     TicketSchedulerBootstrap,
   ],
   exports: [TicketsService, TicketsRepository, MongooseModule],

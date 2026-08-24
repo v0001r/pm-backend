@@ -26,8 +26,6 @@ import { ProjectProgressService } from '../projects/services/project-progress.se
 import { ProjectsRepository } from '../projects/repositories/projects.repository';
 import { SequencesRepository } from '../sequences/sequences.repository';
 import { SlaEngineService } from '../sla/sla-engine.service';
-import { SlaRepository } from '../sla/sla.repository';
-import { TicketSlaCycleDocument } from '../sla/schemas/ticket-sla-cycle.schema';
 import { User, UserDocument } from '../users/schemas/user.schema';
 import { CreateTicketDto, TransitionTicketDto, UpdateTicketDto } from './dto/ticket.dto';
 import { CreateTicketMessageDto } from './dto/ticket-message.dto';
@@ -63,7 +61,6 @@ export class TicketsService {
     private readonly progressService: ProjectProgressService,
     private readonly sequencesRepository: SequencesRepository,
     private readonly slaEngine: SlaEngineService,
-    private readonly slaRepository: SlaRepository,
     private readonly auditService: AuditService,
     private readonly notifications: TicketNotificationsService,
     private readonly approvalScheduler: TicketApprovalScheduler,
@@ -108,6 +105,12 @@ export class TicketsService {
       tags: dto.tags ?? [],
       lastActivityAt: new Date(),
       approvalStatus: ApprovalStatus.NONE,
+      breachStatus: 0,
+      reopenedCount: 0,
+      assignmentWarningSent: 0,
+      resolutionWarningSent: 0,
+      assignmentBreachSent: 0,
+      resolutionBreachSent: 0,
     });
 
     await this.messagesRepository.create({
@@ -119,16 +122,10 @@ export class TicketsService {
       attachments: dto.attachments ?? [],
     });
 
-    const cycle = await this.slaEngine.startCycle(ticket._id.toString(), priority);
-    if (cycle) {
-      await this.ticketsRepository.updateById(ticket._id.toString(), {
-        slaPolicyId: cycle.slaPolicyId,
-        currentSlaCycleId: cycle._id,
-      });
-      if (dto.assignedTo) {
-        await this.slaEngine.onAssigned(cycle);
-      }
-    }
+    const createdAt = (ticket as TicketDocument & { createdAt?: Date }).createdAt ?? new Date();
+    await this.slaEngine.applySlaRule(ticket, createdAt, {
+      alreadyAssigned: Boolean(dto.assignedTo),
+    });
 
     await this.activitiesRepository.create({
       ticketId: ticket._id.toString(),
@@ -166,11 +163,22 @@ export class TicketsService {
 
     if (query.page || query.search || query.status || query.projectId) {
       const result = await this.ticketsRepository.findPaginated(filter, query);
-      return { items: result.items.map(serializeTicket), meta: result.meta };
+      const items = await Promise.all(
+        result.items.map(async (item) => ({
+          ...serializeTicket(item),
+          sla: await this.slaEngine.buildSlaSummary(item as TicketDocument),
+        })),
+      );
+      return { items, meta: result.meta };
     }
 
     const items = await this.ticketsRepository.findAllPopulated(filter);
-    return items.map(serializeTicket);
+    return Promise.all(
+      items.map(async (item) => ({
+        ...serializeTicket(item),
+        sla: await this.slaEngine.buildSlaSummary(item),
+      })),
+    );
   }
 
   async findOne(id: string, user: AuthUser) {
@@ -179,7 +187,7 @@ export class TicketsService {
       throw new NotFoundException(`Ticket ${id} not found`);
     }
     await this.assertCanAccessTicket(ticket, user);
-    const sla = await this.getSlaSummary(ticket);
+    const sla = await this.slaEngine.buildSlaSummary(ticket);
     return { ...serializeTicket(ticket), sla };
   }
 
@@ -216,6 +224,9 @@ export class TicketsService {
       return this.transition(id, { status: dto.status, comment: dto.closureComment }, user);
     }
 
+    const wasUnassigned = !existing.assignedTo;
+    const previousPriority = existing.priority;
+
     const updateData: Partial<Ticket> = {
       lastActivityAt: new Date(),
       ...(dto.subject && { subject: dto.subject.trim(), title: dto.subject.trim() }),
@@ -243,7 +254,22 @@ export class TicketsService {
     }
 
     const updated = await this.ticketsRepository.updateById(id, updateData);
-    return this.findOne(updated!._id.toString(), user);
+    if (!updated) {
+      throw new NotFoundException(`Ticket ${id} not found`);
+    }
+
+    if (
+      dto.priority &&
+      normalizePriority(dto.priority) !== previousPriority
+    ) {
+      await this.slaEngine.onPriorityChange(updated);
+    }
+
+    if (dto.assignedTo && wasUnassigned) {
+      await this.slaEngine.completeAssignmentSlaPhase(updated);
+    }
+
+    return this.findOne(updated._id.toString(), user);
   }
 
   async transition(id: string, dto: TransitionTicketDto, user: AuthUser) {
@@ -278,6 +304,7 @@ export class TicketsService {
       status: dto.status,
       lastActivityAt: new Date(),
     };
+    const wasUnassigned = !ticket.assignedTo;
 
     if (toStatus === TicketStatus.RESOLVED) {
       updates.resolvedAt = new Date();
@@ -286,19 +313,19 @@ export class TicketsService {
         updates.approvalToken = this.approvalScheduler.buildApprovalToken();
         updates.approvalExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       }
+      await this.slaEngine.freezeResolutionSla(ticket, TicketStatus.RESOLVED);
     }
 
     if (toStatus === TicketStatus.CLOSED) {
       if (dto.comment) updates.closureComment = dto.comment.trim();
-    }
-
-    if (toStatus === TicketStatus.CLOSED) {
       updates.closedAt = new Date();
       updates.closureType = ClosureType.MANUAL;
       updates.approvalStatus = ApprovalStatus.APPROVED;
-      if (ticket.currentSlaCycleId) {
-        await this.slaEngine.onClosed(ticket.currentSlaCycleId.toString());
-      }
+      await this.slaEngine.freezeResolutionSla(ticket, TicketStatus.CLOSED);
+    }
+
+    if (toStatus === TicketStatus.CANCELLED) {
+      await this.slaEngine.onCancel(ticket);
     }
 
     if (toStatus === TicketStatus.REOPENED) {
@@ -307,11 +334,6 @@ export class TicketsService {
       updates.closureComment = '';
       updates.closureType = null;
       updates.approvalStatus = ApprovalStatus.NONE;
-      const cycle = await this.slaEngine.startCycle(id, ticket.priority);
-      if (cycle) {
-        updates.currentSlaCycleId = cycle._id;
-        updates.slaPolicyId = cycle.slaPolicyId;
-      }
     }
 
     if (dto.assignedTo) {
@@ -321,13 +343,23 @@ export class TicketsService {
       }
       await this.validateAssignee(projectId, dto.assignedTo);
       updates.assignedTo = new Types.ObjectId(dto.assignedTo);
-      if (ticket.currentSlaCycleId) {
-        const cycle = await this.slaRepository.findCycleById(ticket.currentSlaCycleId.toString());
-        if (cycle) await this.slaEngine.onAssigned(cycle);
-      }
     }
 
     const updated = await this.ticketsRepository.updateById(id, updates);
+    if (!updated) {
+      throw new NotFoundException(`Ticket ${id} not found`);
+    }
+
+    if (toStatus === TicketStatus.REOPENED) {
+      await this.slaEngine.onReopen(updated);
+    }
+
+    if (dto.assignedTo && wasUnassigned) {
+      const refreshed = await this.ticketsRepository.findById(id);
+      if (refreshed) {
+        await this.slaEngine.completeAssignmentSlaPhase(refreshed);
+      }
+    }
 
     await this.activitiesRepository.create({
       ticketId: id,
@@ -339,13 +371,13 @@ export class TicketsService {
             ? TicketActivityAction.CLOSED
             : TicketActivityAction.STATUS_CHANGED,
       oldValue: { status: ticket.status },
-      newValue: { status: updated!.status },
+      newValue: { status: updated.status },
     });
 
     await this.notifications.notifyStatusChange({
       recipientIds: [ticket.requesterId?.toString() ?? ticket.clientId.toString()].filter(Boolean),
       ticketNumber: ticket.number,
-      status: updated!.status,
+      status: updated.status,
     });
 
     if (ticket.projectId) await this.refreshProjectProgress(ticket.projectId.toString());
@@ -367,9 +399,7 @@ export class TicketsService {
       closedAt: new Date(),
       lastActivityAt: new Date(),
     });
-    if (ticket.currentSlaCycleId) {
-      await this.slaEngine.onClosed(ticket.currentSlaCycleId.toString());
-    }
+    await this.slaEngine.freezeResolutionSla(ticket, TicketStatus.CLOSED);
     return { message: 'Ticket approved and closed' };
   }
 
@@ -444,45 +474,6 @@ export class TicketsService {
       entityId: id,
     });
     return serializeTicket(ticket);
-  }
-
-  private serializeSlaCycle(cycle: TicketSlaCycleDocument) {
-    return {
-      _id: cycle._id.toString(),
-      cycleNumber: cycle.cycleNumber,
-      assignmentSlaDueAt: cycle.assignmentSlaDueAt?.toISOString() ?? null,
-      assignmentSlaMetAt: cycle.assignmentSlaMetAt?.toISOString() ?? null,
-      assignmentSlaStatus: cycle.assignmentSlaStatus,
-      assignmentSlaBreached: cycle.assignmentSlaBreached,
-      resolutionSlaDueAt: cycle.resolutionSlaDueAt?.toISOString() ?? null,
-      resolutionSlaMetAt: cycle.resolutionSlaMetAt?.toISOString() ?? null,
-      resolutionSlaStatus: cycle.resolutionSlaStatus,
-      resolutionSlaBreached: cycle.resolutionSlaBreached,
-      startedAt: cycle.startedAt.toISOString(),
-      endedAt: cycle.endedAt?.toISOString() ?? null,
-    };
-  }
-
-  private async getSlaSummary(ticket: TicketDocument) {
-    const history = await this.slaRepository.findCyclesByTicketId(ticket._id.toString());
-    if (!history.length) return null;
-
-    const currentCycle = ticket.currentSlaCycleId
-      ? history.find((cycle) => cycle._id.equals(ticket.currentSlaCycleId)) ?? history[0]
-      : history[0];
-
-    return {
-      cycleNumber: currentCycle.cycleNumber,
-      assignmentSlaDueAt: currentCycle.assignmentSlaDueAt?.toISOString() ?? null,
-      assignmentSlaStatus: currentCycle.assignmentSlaMetAt
-        ? currentCycle.assignmentSlaStatus
-        : this.slaEngine.computeLiveStatus(currentCycle.assignmentSlaDueAt, currentCycle.assignmentSlaMetAt),
-      resolutionSlaDueAt: currentCycle.resolutionSlaDueAt?.toISOString() ?? null,
-      resolutionSlaStatus: currentCycle.resolutionSlaMetAt
-        ? currentCycle.resolutionSlaStatus
-        : this.slaEngine.computeLiveStatus(currentCycle.resolutionSlaDueAt, currentCycle.resolutionSlaMetAt),
-      history: history.map((cycle) => this.serializeSlaCycle(cycle)),
-    };
   }
 
   private async validateProjectForTicket(projectId: string, user: AuthUser) {

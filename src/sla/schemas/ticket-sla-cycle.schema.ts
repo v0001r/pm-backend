@@ -15,8 +15,14 @@ export class TicketSlaCycle {
   @Prop({ type: Types.ObjectId, ref: 'SlaPolicy', required: true })
   slaPolicyId: Types.ObjectId;
 
-  @Prop({ required: true })
-  assignmentSlaDueAt: Date;
+  @Prop({ type: Number, default: null })
+  assignmentSlaMinutes?: number | null;
+
+  @Prop({ type: Number, default: null })
+  resolutionSlaMinutes?: number | null;
+
+  @Prop({ type: Date, default: null })
+  assignmentSlaDueAt?: Date | null;
 
   @Prop({ type: Date, default: null })
   assignmentSlaMetAt?: Date | null;
@@ -32,6 +38,9 @@ export class TicketSlaCycle {
 
   @Prop({ default: false })
   resolutionSlaBreached: boolean;
+
+  @Prop({ type: Date, default: null })
+  slaResolutionFrozenAt?: Date | null;
 
   @Prop({ enum: SlaCycleStatus, default: SlaCycleStatus.WITHIN_SLA })
   assignmentSlaStatus: SlaCycleStatus;
@@ -49,3 +58,4 @@ export class TicketSlaCycle {
 export const TicketSlaCycleSchema = SchemaFactory.createForClass(TicketSlaCycle);
 
 TicketSlaCycleSchema.index({ ticketId: 1, cycleNumber: 1 });
+TicketSlaCycleSchema.index({ ticketId: 1, endedAt: 1 });

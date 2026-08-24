@@ -42,9 +42,7 @@ export class TicketApprovalScheduler {
   }
 
   private async autoClose(ticket: TicketDocument) {
-    if (ticket.currentSlaCycleId) {
-      await this.slaEngine.onClosed(ticket.currentSlaCycleId.toString());
-    }
+    await this.slaEngine.freezeResolutionSla(ticket, TicketStatus.CLOSED);
     await this.ticketModel.findByIdAndUpdate(ticket._id, {
       status: TicketStatus.CLOSED,
       approvalStatus: ApprovalStatus.APPROVED,

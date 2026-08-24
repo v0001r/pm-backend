@@ -70,6 +70,21 @@ export enum SlaCycleStatus {
   MET = 'Met',
 }
 
+export enum TicketSlaStatus {
+  ACTIVE = 'Active',
+  RESOLVED_WITHIN_SLA = 'Resolved Within SLA',
+  CLOSED_WITHIN_SLA = 'Closed Within SLA',
+  BREACHED = 'Breached',
+  CLOSED_BY_REQUESTER = 'Closed by Requester',
+  RESOLVED_BY_REQUESTER = 'Resolved by Requester',
+  CANCELLED = 'Cancelled',
+}
+
+export enum SlaBreachType {
+  ASSIGNMENT = 'assignment',
+  RESOLUTION = 'resolution',
+}
+
 export enum TicketRelationType {
   RELATED = 'Related',
   DUPLICATE = 'Duplicate',

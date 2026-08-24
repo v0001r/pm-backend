@@ -65,6 +65,36 @@ export class Ticket {
   @Prop({ type: Types.ObjectId, ref: 'TicketSlaCycle', default: null })
   currentSlaCycleId?: Types.ObjectId | null;
 
+  @Prop({ type: String, default: null })
+  slaStatus?: string | null;
+
+  @Prop({ type: Number, enum: [0, 1], default: 0 })
+  breachStatus: number;
+
+  @Prop({ type: Date, default: null })
+  slaResolutionFrozenAt?: Date | null;
+
+  @Prop({ default: 0, min: 0 })
+  reopenedCount: number;
+
+  @Prop({ type: Number, default: null })
+  assignmentSlaMinutes?: number | null;
+
+  @Prop({ type: Number, default: null })
+  resolutionSlaMinutes?: number | null;
+
+  @Prop({ type: Number, enum: [0, 1], default: 0 })
+  assignmentWarningSent: number;
+
+  @Prop({ type: Number, enum: [0, 1], default: 0 })
+  resolutionWarningSent: number;
+
+  @Prop({ type: Number, enum: [0, 1], default: 0 })
+  assignmentBreachSent: number;
+
+  @Prop({ type: Number, enum: [0, 1], default: 0 })
+  resolutionBreachSent: number;
+
   @Prop({ default: '' })
   resolutionSummary: string;
 
