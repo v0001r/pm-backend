@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsInt, IsMongoId, IsNumber, IsOptional, IsString, Max, Min, MinLength } from 'class-validator';
+import { IsInt, IsMongoId, IsNumber, IsOptional, IsString, Max, Min } from 'class-validator';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class AssignProjectMemberDto {
@@ -7,16 +7,17 @@ export class AssignProjectMemberDto {
   @IsMongoId()
   employeeId: string;
 
-  @ApiProperty({ minimum: 0, example: 40 })
-  @IsNumber()
-  @Min(0)
+  @ApiProperty({ minimum: 1, example: 8 })
+  @Type(() => Number)
+  @IsInt({ message: 'Internal Hours must be a whole number.' })
+  @Min(1, { message: 'Internal Hours must be greater than 0.' })
   internalHours: number;
 
-  @ApiPropertyOptional({ minimum: 0, default: 0 })
-  @IsOptional()
-  @IsNumber()
-  @Min(0)
-  externalHours?: number;
+  @ApiProperty({ minimum: 1, example: 5 })
+  @Type(() => Number)
+  @IsInt({ message: 'External Hours must be a whole number greater than 0.' })
+  @Min(1, { message: 'External Hours must be a whole number greater than 0.' })
+  externalHours: number;
 }
 
 export class UpdateProjectMemberDto {

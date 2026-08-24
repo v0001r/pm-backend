@@ -7,6 +7,10 @@ import { User, UserDocument } from '../../users/schemas/user.schema';
 import { QueryProjectsDto } from '../dto/query-projects.dto';
 import { ProjectQueryOptions } from '../interfaces/project-query.interface';
 import { ProjectMembersRepository } from '../repositories/project-members.repository';
+import {
+  assertDateRangeOrder,
+  parseCalendarDate,
+} from '../utils/date-filter.util';
 
 @Injectable()
 export class ProjectAccessService {
@@ -28,6 +32,22 @@ export class ProjectAccessService {
   }
 
   async applyAccessScope(query: QueryProjectsDto, user: AuthUser): Promise<ProjectQueryOptions> {
+    const startDateFrom = query.startDateFrom
+      ? parseCalendarDate(query.startDateFrom, 'startDateFrom')
+      : undefined;
+    const startDateTo = query.startDateTo
+      ? parseCalendarDate(query.startDateTo, 'startDateTo')
+      : undefined;
+    const endDateFrom = query.endDateFrom
+      ? parseCalendarDate(query.endDateFrom, 'endDateFrom')
+      : undefined;
+    const endDateTo = query.endDateTo
+      ? parseCalendarDate(query.endDateTo, 'endDateTo')
+      : undefined;
+
+    assertDateRangeOrder(startDateFrom, startDateTo, 'startDateFrom', 'startDateTo');
+    assertDateRangeOrder(endDateFrom, endDateTo, 'endDateFrom', 'endDateTo');
+
     const options: ProjectQueryOptions = {
       page: query.page,
       limit: query.limit,
@@ -36,8 +56,10 @@ export class ProjectAccessService {
       status: query.status,
       customerId: query.customerId,
       deadline: query.deadline,
-      endDateFrom: query.endDateFrom ? new Date(query.endDateFrom) : undefined,
-      endDateTo: query.endDateTo ? new Date(query.endDateTo) : undefined,
+      startDateFrom,
+      startDateTo,
+      endDateFrom,
+      endDateTo,
       sortBy: query.sortBy,
       sortOrder: query.sortOrder,
     };

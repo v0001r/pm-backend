@@ -485,20 +485,51 @@ export function IsTitleField(options?: { optional?: boolean }) {
 }
 
 export function IsSubjectField(options?: { optional?: boolean }) {
-  const decorators: Array<ClassDecorator | PropertyDecorator | MethodDecorator> = [IsString()];
+  const decorators: Array<ClassDecorator | PropertyDecorator | MethodDecorator> = [
+    Transform(({ value }) => (typeof value === 'string' ? value.trim() : value)),
+    IsString(),
+    Validate(ValidTicketSubjectEmptyConstraint),
+    Validate(ValidTicketSubjectConsecutiveSpacesConstraint),
+    MinLength(FIELD_LIMITS.SUBJECT_MIN, { message: 'Subject must be at least 3 characters' }),
+    MaxLength(FIELD_LIMITS.SUBJECT_MAX, {
+      message: 'Subject must not exceed the maximum allowed characters.',
+    }),
+  ];
 
   if (options?.optional) {
-    decorators.push(IsOptional());
-  } else {
-    decorators.push(IsNotEmpty({ message: 'Subject is required' }));
+    decorators.unshift(IsOptional());
   }
 
-  decorators.push(
-    MinLength(FIELD_LIMITS.SUBJECT_MIN, { message: 'Subject must be at least 3 characters' }),
-    MaxLength(FIELD_LIMITS.SUBJECT_MAX, { message: 'Subject cannot exceed 250 characters' }),
-  );
-
   return applyDecorators(...decorators);
+}
+
+@ValidatorConstraint({ name: 'validTicketSubjectEmpty', async: false })
+class ValidTicketSubjectEmptyConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    return typeof value === 'string' && value.trim() !== '';
+  }
+
+  defaultMessage() {
+    return 'Subject cannot be empty or contain only spaces.';
+  }
+}
+
+@ValidatorConstraint({ name: 'validTicketSubjectConsecutiveSpaces', async: false })
+class ValidTicketSubjectConsecutiveSpacesConstraint implements ValidatorConstraintInterface {
+  validate(value: unknown) {
+    if (typeof value !== 'string') {
+      return false;
+    }
+    const trimmed = value.trim();
+    if (!trimmed) {
+      return true;
+    }
+    return !/\s{2,}/.test(trimmed);
+  }
+
+  defaultMessage() {
+    return 'Consecutive spaces are not allowed.';
+  }
 }
 
 @ValidatorConstraint({ name: 'validProjectName', async: false })

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -72,17 +73,21 @@ export class ProjectMembersService {
       dto.employeeId,
     );
     if (existing) {
-      throw new BadRequestException('Employee is already assigned to this project');
+      throw new ConflictException('This employee is already assigned to this project.');
     }
 
-    const externalHours = dto.externalHours ?? 0;
-    await this.validateHourAllocation(projectId, project.maxHours, dto.internalHours, externalHours);
+    await this.validateHourAllocation(
+      projectId,
+      project.maxHours,
+      dto.internalHours,
+      dto.externalHours,
+    );
 
     const member = await this.membersRepository.create({
       projectId,
       employeeId: dto.employeeId,
       internalHours: dto.internalHours,
-      externalHours,
+      externalHours: dto.externalHours,
       assignedBy: user.id,
       status: ProjectMemberStatus.ACTIVE,
     });
@@ -91,7 +96,7 @@ export class ProjectMembersService {
       employeeId: dto.employeeId,
       employeeName: employee.name,
       internalHours: dto.internalHours,
-      externalHours,
+      externalHours: dto.externalHours,
     };
 
     await this.activitiesService.logMemberAdded(projectId, user.id, snapshot);

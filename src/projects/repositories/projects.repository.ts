@@ -6,10 +6,11 @@ import {
   normalizePagination,
   PaginatedResult,
 } from '../../common/interfaces/pagination.interface';
-import { ProjectQueryOptions } from '../interfaces/project-query.interface';
-import { buildDeadlineFilter } from '../utils/date-filter.util';
+import { ProjectQueryOptions, ProjectDeadlineFilter } from '../interfaces/project-query.interface';
+import { buildDeadlineFilter, buildInclusiveDateRangeFilter } from '../utils/date-filter.util';
 import { buildProjectSearchMatch } from '../utils/project-search.util';
 import { Project, ProjectDocument } from '../schemas/project.schema';
+import type { ProjectSortField } from '../interfaces/project-query.interface';
 
 export interface CreateProjectInput {
   projectId: string;
@@ -103,7 +104,6 @@ export class ProjectsRepository {
   async findPaginated(options: ProjectQueryOptions = {}): Promise<PaginatedResult<Record<string, unknown>>> {
     const { page, limit, skip } = normalizePagination(options);
     const match = this.buildMatchStage(options);
-    const sort = this.buildSortStage(options);
 
     const pipeline: PipelineStage[] = [
       { $match: match },
@@ -179,7 +179,7 @@ export class ProjectsRepository {
     const countPipeline: PipelineStage[] = [...pipeline, { $count: 'total' }];
     const dataPipeline: PipelineStage[] = [
       ...pipeline,
-      { $sort: sort },
+      ...this.buildSortPipeline(options),
       { $skip: skip },
       { $limit: limit },
       {
@@ -205,7 +205,7 @@ export class ProjectsRepository {
           updatedAt: 1,
         },
       },
-      { $unset: 'teamMeta' },
+      { $unset: ['teamMeta', '_sortName', '_sortMissing', '_sortDate'] },
     ];
 
     const [countResult, items] = await Promise.all([
@@ -249,22 +249,67 @@ export class ProjectsRepository {
       match.customerId = { $in: options.customerIds.map((id) => new Types.ObjectId(id)) };
     }
 
-    const deadlineFilter = buildDeadlineFilter(
-      options.deadline,
+    const startDateRange = buildInclusiveDateRangeFilter(
+      'startDate',
+      options.startDateFrom,
+      options.startDateTo,
+    );
+    if (startDateRange) {
+      Object.assign(match, startDateRange);
+    }
+
+    const endDateRange = buildInclusiveDateRangeFilter(
+      'endDate',
       options.endDateFrom,
       options.endDateTo,
     );
-    if (deadlineFilter) {
-      Object.assign(match, deadlineFilter);
+    if (endDateRange) {
+      Object.assign(match, endDateRange);
+    }
+
+    // Preset deadline chips (expired/today/...) — custom ranges use endDateFrom/To above.
+    if (options.deadline && options.deadline !== ProjectDeadlineFilter.CUSTOM) {
+      const presetDeadlineFilter = buildDeadlineFilter(options.deadline);
+      if (presetDeadlineFilter) {
+        Object.assign(match, presetDeadlineFilter);
+      }
     }
 
     return match;
   }
 
-  private buildSortStage(options: ProjectQueryOptions): Record<string, 1 | -1> {
-    const order = options.sortOrder === 'asc' ? 1 : -1;
-    const field = options.sortBy ?? 'createdAt';
-    return { [field]: order };
+  private buildSortPipeline(options: ProjectQueryOptions): PipelineStage[] {
+    const order: 1 | -1 = options.sortOrder === 'asc' ? 1 : -1;
+    const field: ProjectSortField = options.sortBy ?? 'createdAt';
+
+    if (field === 'name') {
+      return [
+        {
+          $addFields: {
+            _sortName: { $toLower: { $ifNull: ['$name', ''] } },
+          },
+        },
+        { $sort: { _sortName: order, _id: 1 } },
+      ];
+    }
+
+    if (field === 'startDate' || field === 'endDate') {
+      return [
+        {
+          $addFields: {
+            _sortMissing: {
+              $cond: [{ $eq: [{ $ifNull: [`$${field}`, null] }, null] }, 1, 0],
+            },
+            _sortDate: `$${field}`,
+          },
+        },
+        // Missing/null dates always last, regardless of asc/desc.
+        { $sort: { _sortMissing: 1, _sortDate: order, _id: 1 } },
+      ];
+    }
+
+    // Default / createdAt — "Recently updated" uses createdAt desc when omitted.
+    return [{ $sort: { createdAt: order, _id: 1 } }];
   }
 
   private aggregateListing(match: Record<string, unknown>) {

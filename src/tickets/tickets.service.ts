@@ -11,6 +11,7 @@ import { AuthUser } from '../common/interfaces/auth-user.interface';
 import { resolveEntityId } from '../common/helpers/object-id.helper';
 import {
   ApprovalStatus,
+  AccountStatus,
   ClosureType,
   CommentType,
   Priority,
@@ -27,6 +28,7 @@ import { SequencesRepository } from '../sequences/sequences.repository';
 import { SlaEngineService } from '../sla/sla-engine.service';
 import { SlaRepository } from '../sla/sla.repository';
 import { TicketSlaCycleDocument } from '../sla/schemas/ticket-sla-cycle.schema';
+import { User, UserDocument } from '../users/schemas/user.schema';
 import { CreateTicketDto, TransitionTicketDto, UpdateTicketDto } from './dto/ticket.dto';
 import { CreateTicketMessageDto } from './dto/ticket-message.dto';
 import { TicketQueryOptions } from './interfaces/ticket-query.interface';
@@ -51,6 +53,7 @@ const CLIENT_ALLOWED_UPDATE_FIELDS = new Set(['status', 'resolvedAt', 'closedAt'
 export class TicketsService {
   constructor(
     @InjectModel(Ticket.name) private readonly ticketModel: Model<TicketDocument>,
+    @InjectModel(User.name) private readonly userModel: Model<UserDocument>,
     private readonly ticketsRepository: TicketsRepository,
     private readonly messagesRepository: TicketMessagesRepository,
     private readonly activitiesRepository: TicketActivitiesRepository,
@@ -312,6 +315,11 @@ export class TicketsService {
     }
 
     if (dto.assignedTo) {
+      const projectId = ticket.projectId?.toString();
+      if (!projectId) {
+        throw new BadRequestException('Ticket is not linked to a project');
+      }
+      await this.validateAssignee(projectId, dto.assignedTo);
       updates.assignedTo = new Types.ObjectId(dto.assignedTo);
       if (ticket.currentSlaCycleId) {
         const cycle = await this.slaRepository.findCycleById(ticket.currentSlaCycleId.toString());
@@ -493,6 +501,19 @@ export class TicketsService {
   }
 
   private async validateAssignee(projectId: string, assigneeId: string) {
+    const assignee = await this.userModel
+      .findOne({ _id: assigneeId, isDeleted: false })
+      .select('role status')
+      .exec();
+
+    if (!assignee || (assignee.role !== Role.ADMIN && assignee.role !== Role.STAFF)) {
+      throw new BadRequestException('Tickets can only be assigned to active Admin or Staff users.');
+    }
+
+    if (assignee.status !== AccountStatus.ACTIVE) {
+      throw new BadRequestException('Cannot assign a ticket to an inactive or suspended user.');
+    }
+
     const isMember = await this.membersRepository.isActiveMember(projectId, assigneeId);
     if (!isMember) {
       throw new BadRequestException('Assignee must be an active member of the project');

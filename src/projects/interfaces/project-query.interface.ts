@@ -18,6 +18,8 @@ export interface ProjectQueryFilters {
   status?: ProjectStatus;
   customerId?: string;
   deadline?: ProjectDeadlineFilter;
+  startDateFrom?: Date;
+  startDateTo?: Date;
   endDateFrom?: Date;
   endDateTo?: Date;
   projectIds?: string[];
